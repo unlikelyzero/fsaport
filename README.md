@@ -29,6 +29,7 @@ before any game code runs (`platform/web/fsa_disc.js`, `platform/dol_data.cpp`).
 | Audio | yes: music, sound effects and movie sound through Web Audio (starts on the first key, touch or click); no reverb yet |
 | Saves | yes: the memory card is kept in the browser (IndexedDB) and survives a reload |
 | GBA views | single player: houses and caves open in the on-screen Game Boy Advance; per-player views not yet |
+| GBA link | native GBAs in ports 1-4 (`?gba=N`): the game accepts 2-4 players and plays them; GBA screens are a debug view so far (docs/MULTIPLAYER.md) |
 
 ## Build and run (browser)
 

@@ -53,8 +53,8 @@ u32 g_anchor = 0;  // script mode: the latest scene change or step start
 // The script (docs/HARNESS.md "Scripted input"), compiled by the page
 // (platform/web/fsa_harness.js) into doubles:
 //   [0]               step count S
-//   [1 + 8 * i ...]   step i: kind, buttons, every, reads, stickX, stickY,
-//                     timeout (-1: none), condition offset (-1: none)
+//   [1 + 9 * i ...]   step i: kind, buttons, every, reads, stickX, stickY,
+//                     timeout (-1: none), condition offset (-1: none), pad
 //   condition at c:   term count T, then T terms: key, value count V, V values
 // A key is a kGlobals index, or kMode/kStage/kLevel (the scene triple, mode -1
 // before GameRoot exists); a NaN value matches null (the value does not exist).
@@ -208,7 +208,7 @@ bool script(PADStatus* status, u32 n) {
       snprintf(line, sizeof(line), "{\"sync\":\"step\",\"n\":%u,\"step\":%d}", n, g_step);
       fsa_diag("sync", line);
     }
-    const double* s = g_script + 1 + 8 * g_step;
+    const double* s = g_script + 1 + 9 * g_step;
     int kind = (int)s[0];
     u16 buttons = (u16)((u32)s[1] & 0xFFFF);
     u32 every = s[2] >= 1 ? (u32)s[2] : 1;
@@ -248,13 +248,14 @@ bool script(PADStatus* status, u32 n) {
       script_stop("script_timeout", n);
       break;
     }
+    // The step's pads: "pad" 0-3 (s[8], default 0), or in diagnostics builds a
+    // "pads" mask in bits 16-19 of the buttons word. A driven pad counts as
+    // connected, so a GBA in that port sees the input.
+    int pad = (int)s[8];
+    u32 pads = 1u << (pad >= 0 && pad < PAD_CHANMAX ? pad : 0);
 #if FSA_DIAG
-    // The step's pads (bits 16-19 of the buttons word; 0 = port 0), diagnostics builds only.
-    u32 pads = ((u32)s[1] >> 16) & 0xF;
-    if (!pads)
-      pads = 1;
-#else
-    u32 pads = 1;
+    if (((u32)s[1] >> 16) & 0xF)
+      pads = ((u32)s[1] >> 16) & 0xF;
 #endif
     for (int i = 0; i < PAD_CHANMAX; i++) {
       if (!((pads >> i) & 1))

@@ -7,8 +7,18 @@
 
 extern "C" bool fsa_phone_plugged(int port);  // platform/input.cpp (fsaport change)
 
+// fsaport (deluxe): the port's GBA link (platform/gba_link.cpp) answers for the
+// ports it has a GBA plugged into (SI_GBA); 0 = not one of them.
+extern "C" uint32_t (*aurora_si_probe_hook)(int32_t chan);
+uint32_t (*aurora_si_probe_hook)(int32_t chan) = nullptr;
+
 uint32_t SIProbe(int32_t chan) {
   AURORA_HOST_ALLOC;
+  if (aurora_si_probe_hook != nullptr) {
+    if (const uint32_t type = aurora_si_probe_hook(chan)) {
+      return type;
+    }
+  }
   auto* const controller = aurora::input::get_controller_for_player(chan);
   if (controller == nullptr) {
     if (fsa_phone_plugged(chan)) {
