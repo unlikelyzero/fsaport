@@ -28,8 +28,9 @@ before any game code runs (`platform/web/fsa_disc.js`, `platform/dol_data.cpp`).
 | Past the prologue | yes: a new game runs from the title into Level 1 (`tools/harness_scripts/new_game.json`); every other stage was entered with `?stage=S-L` (docs/sweep), not reached by playing through |
 | Audio | yes: music, sound effects and movie sound through Web Audio (starts on the first key, touch or click); no reverb yet |
 | Saves | yes: the memory card is kept in the browser (IndexedDB) and survives a reload |
-| GBA views | single player: houses and caves open in the on-screen Game Boy Advance; per-player views not yet |
-| GBA link | native GBAs in ports 1-4 (`?gba=N`): the game accepts 2-4 players and plays them; GBA screens are a debug view so far (docs/MULTIPLAYER.md) |
+| GBA views | single player: houses and caves open in the on-screen Game Boy Advance; in co-op each player gets their own view beside the picture |
+| GBA link | native GBAs in ports 1-4 (`?gba=N`): the game accepts 2-4 players and plays them; GBA screens are a debug view (docs/MULTIPLAYER.md) |
+| Local co-op | press Start on another gamepad (or `;` for a second keyboard player on the arrow keys, or **+ Join**) to play the next Link, mid-stage; hold Back (Backspace) to leave. `?coop=0` turns it off (docs/MULTIPLAYER.md) |
 
 ## Build and run (browser)
 

@@ -194,13 +194,14 @@ target_link_options(fsa PRIVATE
   "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/fsa_audio.js"
   "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/fsa_harness.js"
   "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/fsa_gba.js"
+  "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/fsa_coop.js"
   -lidbfs.js
   --profiling-funcs -Wl,--error-limit=0 -Wl,--Map=fsa.map
   $<$<BOOL:${FSA_DEBUG_LINES}>:-g -O1>)
 set_property(TARGET fsa APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_sched.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_disc.js
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_save.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_audio.js
-  ${CMAKE_SOURCE_DIR}/platform/web/fsa_harness.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_gba.js)
+  ${CMAKE_SOURCE_DIR}/platform/web/fsa_harness.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_gba.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_coop.js)
 
 # --- Diagnostics build (docs/DIAGNOSTICS.md): function coverage and stub hits ---
 # Every game/JSystem unit and the platform layer are built with
