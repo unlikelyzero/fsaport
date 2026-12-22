@@ -34,8 +34,9 @@ export class Game {
 
   // Load the page, run a harness script to its end (docs/HARNESS.md), then
   // take over the pad with the game paused.
-  async start({ script, stage } = {}) {
-    const q = new URLSearchParams({ iso: 'local.iso', nosave: '1', fast: '1' });
+  async start({ script, stage, save } = {}) {
+    const q = new URLSearchParams({ iso: 'local.iso', fast: '1' });
+    if (!save) q.set('nosave', '1');
     if (script) q.set('script', script);
     if (stage) q.set('stage', stage);
     await this.page.goto('/?' + q);

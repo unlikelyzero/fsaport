@@ -226,6 +226,7 @@ const ActorField kActorFields[] = {
     {"mAlive", [](Json& j, ActorBase_804A5770* a) { j.b(a->mAlive); }},
     {"mLayer_0x4", [](Json& j, ActorBase_804A5770* a) { j.i(a->mLayer_0x4); }},
     {"mPos", [](Json& j, ActorBase_804A5770* a) { j.vec(a->mPos); }},
+    {"mSpawnParam_0x90", [](Json& j, ActorBase_804A5770* a) { j.i(a->mSpawnParam_0x90); }},
     {"mDir_0x98", [](Json& j, ActorBase_804A5770* a) { j.i(a->mDir_0x98); }},
     {"mLife", [](Json& j, ActorBase_804A5770* a) { j.i(a->mLife); }},
 };
@@ -243,6 +244,9 @@ const PlayerField kPlayerFields[] = {
     {"mFacing_0x3dc", [](Json& j, Player_804A6F38* p) { j.i(p->mFacing_0x3dc); }},
     {"mState_0x1240", [](Json& j, Player_804A6F38* p) { j.i(p->mState_0x1240); }},
     {"mLife_0xbfc", [](Json& j, Player_804A6F38* p) { j.i(p->mLife_0xbfc); }},
+    {"mLeader_0xd60", [](Json& j, Player_804A6F38* p) { j.i(p->mLeader_0xd60); }},  // -1: walks by itself
+    {"field_0x120c", [](Json& j, Player_804A6F38* p) { j.i(p->field_0x120c); }},  // formation; 4: one at a time, 5: in a line
+    {"mGroupTurn_0x1224", [](Json& j, Player_804A6F38* p) { j.i(p->mGroupTurn_0x1224); }},
 };
 
 } // namespace
@@ -703,6 +707,35 @@ extern "C" __attribute__((used, visibility("default"), export_name("fsa_harness_
     }
     out[n] = '\0';
     return out;
+}
+
+// Tests only: puts the stage's goal under the leading Link, as GOL2 does once a
+// stage is won, so the game's own finish, results and next stage follow from
+// anywhere. The last stage has no goal: there it does what the final battle does
+// when won (act_princess_zelda_ganon_battle state 0x44), which starts the ending.
+// 1 when it did; 0 when nobody is playing or a goal is out already.
+void fn_8019CDE4(s32 stage, s32 level);
+void fn_8019CD9C(s32 mode);
+void fn_8019CEE8(u8 v);
+extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_goal"))) int fsa_test_goal() {
+    if (gGameRoot_8053AAF8 == NULL || gGameRoot_8053AAF8->field_0x4c != 7 || gPlayerManager_8053AC90 == NULL) return 0;
+    ActorManager_804A5800* actors = getActorManager_801F856C();
+    if (actors == NULL) return 0;
+    for (s32 i = 0; i < actors->getActorEnd(); i++) {
+        if (actors->mActors[i] != NULL && actors->mActors[i]->mActorId == 'GOAL') return 0;
+    }
+    s32 link = getRepresentativePlayer_8022EA0C(0);
+    if (gPlayerManager_8053AC90->mPlayers[link] == NULL || lbl_80529DEC.mStage_0x118 >= 8) return 0;
+    if (lbl_80529DEC.mStage_0x118 == 7 && lbl_80529DEC.mLevel_0x11c == 3) {
+        fn_8019CDE4(7, 3);
+        fn_8019CD9C(12);
+        fn_8019CEE8(1);
+        return 1;
+    }
+    JGeometry::TVec3f at = *getPlayerPos_8023E724(link);
+    // 3: the four spots in a row, the first at `at`. 2: open at once.
+    actors->spawnActor_801F9484('GOAL', getPlayerLayer_8023DE58(link), &at, (3 << 12) + 2, -1, -1);
+    return 1;
 }
 
 // What a phone (platform/web/phones.js) shows for its player: a rectangle of

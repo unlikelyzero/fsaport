@@ -2,7 +2,7 @@
 // its way on the game's own collision map, so nobody has to look at the screen.
 // Everything it does is moves; `log` keeps them, to replay as a route.
 const MSG = 'lbl_8053AD78->mWindows[0]->field_0x24';
-const FOES = /^(OKTA|PUKU|ZASL|NZMI)$/;
+const FOES = /^(OKTA|PUKU|ZASL|NZMI|MOZO)$/;
 const LOOT = /^(RUPY|HART)$/;  // Force Gems, hearts
 const CELL = 8, N = 64;
 
@@ -32,7 +32,7 @@ export function findPath(blocked, from, to) {
 }
 
 export class Bot {
-  constructor(game) { this.game = game; this.log = []; this.pending = 0; this.notes = []; }
+  constructor(game) { this.game = game; this.who = 0; this.log = []; this.pending = 0; this.notes = []; }
 
   async do(...moves) {
     for (const m of moves) {
@@ -54,7 +54,47 @@ export class Bot {
     this.pending = 0;
     return this.sync();
   }
-  get me() { return this.s.players[0]; }
+  // The Link being steered: green with the others behind him, or one alone (solo).
+  get me() { return this.s.players[this.who ?? 0]; }
+  // X steers one Link alone, green first; each further tap is the next one's turn.
+  async solo(who) {
+    await this.together();
+    for (let i = 0; i < 12; i++) {
+      const g = this.s.players[0];
+      if (g.field_0x120c === 4 && g.mGroupTurn_0x1224 === who) { this.who = who; return true; }
+      await this.do('.+X:4', '.:26'); await this.sync();
+    }
+    this.notes.push('cannot steer ' + 'grbp'[who]);
+    return false;
+  }
+  // Y, then wait until the others have come.
+  async together() {
+    for (let i = 0; i < 6; i++) {
+      const [x, y] = this.s.players[this.who].mPos;
+      if (this.s.players[0].field_0x120c !== 4 && this.s.players.every((p) => Math.hypot(p.mPos[0] - x, p.mPos[1] - y) < 60)) break;
+      await this.do('.+Y:4', '.:56'); await this.sync();
+    }
+    this.who = 0;
+  }
+  // Slide the coloured block at x,y its one way, with the Link of its colour.
+  async push(x, y) {
+    await this.sync();
+    const at = () => this.s.actors.find((a) => a.mActorId === 'BCK2' && a.mSerial === block?.mSerial);
+    const block = this.s.actors.find((a) => a.mActorId === 'BCK2' && Math.hypot(a.mPos[0] - x, a.mPos[1] - y) < 9);
+    if (!block) { this.notes.push(`no block at ${x},${y}`); return false; }
+    const v = block.mSpawnParam_0x90, who = Math.max(0, ((v >> 2) & 7) - 1), dir = 'RLDU'[v & 3], [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]][v & 3];
+    const stand = [x - 16 * dx, y - 16 * dy];
+    if (!await this.walk(...stand)) return false;
+    if (!await this.solo(who)) return false;
+    for (let i = 0; i < 3; i++) {
+      if (!await this.walk(...stand)) break;
+      await this.do(dir + ':60'); await this.sync();
+      if (Math.hypot(at().mPos[0] - x, at().mPos[1] - y) > 12) { await this.together(); return true; }
+    }
+    this.notes.push(`block ${x},${y} did not move`);
+    await this.together();
+    return false;
+  }
   foes(range = 130) {
     const [px, py] = this.me.mPos;
     return this.s.actors.filter((a) => FOES.test(a.mActorId) && a.mLayer_0x4 === this.me.mLayer_0x3b4)
@@ -100,7 +140,7 @@ export class Bot {
     this.notes.push(`visited ${got} pickups`);
   }
   // The same with the sword: step up to what is near and swing.
-  async fight(range = 70, rounds = 12) {
+  async fight(range = 70, rounds = 12, item = false) {
     for (let k = 0; k < rounds; k++) {
       await this.sync();
       if (this.s.globals[MSG]) await this.say();
@@ -111,6 +151,7 @@ export class Bot {
       const near = (d) => Math.sign(d) * Math.max(0, Math.abs(d) - 20);
       await this.do(...(across ? step(y, 'D', 'U') : step(x, 'R', 'L')), ...(across ? step(near(x), 'R', 'L') : step(near(y), 'D', 'U')));
       const d = across ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
+      if (item) { await this.do(d + ':3', '.+A:6', '.:16'); continue; }   // the lantern: one swing, look again
       for (let i = 0; i < 3; i++) await this.do(d + '+B:3', '.:7');
     }
     this.notes.push('foes left');
@@ -133,7 +174,8 @@ export class Bot {
       const cell = (x, y) => [Math.floor((x - m.x) / CELL), Math.floor((y - m.y) / CELL)];
       const from = cell(px, py), to = cell(tx, ty);
       const fires = this.s.actors.filter((a) => a.mActorId === 'FLME').map((a) => cell(...a.mPos));
-      const solid = (x, y) => m.rows[y]?.[x] !== '.' || fires.some(([fx, fy]) => Math.hypot(fx - x, fy - y) < 8);
+      const blocks = this.s.actors.filter((a) => a.mActorId === 'BCK2').map((a) => cell(a.mPos[0] - 4, a.mPos[1] - 4));
+      const solid = (x, y) => m.rows[y]?.[x] !== '.' || blocks.some(([bx, by]) => (x === bx || x === bx + 1) && (y === by || y === by + 1)) || fires.some(([fx, fy]) => Math.hypot(fx - x, fy - y) < 8);
       // Link is about two cells wide: his cell and the one on either side.
       // Only where that finds no way, any gap he is in the middle of.
       const blocked = (wide) => (x, y) => !(x === to[0] && y === to[1]) && (learned.has(x + ',' + y) || solid(x, y) || (wide && (solid(x - 1, y) || solid(x + 1, y))));

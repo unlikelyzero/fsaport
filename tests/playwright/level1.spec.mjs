@@ -10,7 +10,7 @@ test.describe.configure({ mode: 'parallel' });
 // `end`: Link's position and life (4 to a heart), and the stage, when the route is done.
 const stages = [
   { name: 'Lake Hylia, from the title to the lake shore', route: 'lake-hylia', start: { script: 'scripts/new_game.json' }, stage: '0-0', end: [1104, 1112, 4] },
-  { name: 'Cave of No Return, to the coloured blocks', route: 'cave-of-no-return', start: { stage: '0-1' }, stage: '0-1', end: [1575, 2091, 2] },
+  { name: 'Cave of No Return, through the coloured blocks', route: 'cave-of-no-return', start: { stage: '0-1' }, stage: '0-1', end: [2008, 2249, 2] },
 ];
 
 for (const s of stages) {
