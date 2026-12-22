@@ -6,12 +6,15 @@
 // map. To add a field, add a row to one of the tables below: a name and a
 // getter that writes one JSON value.
 #include "game/ActorBase.h"
+#include "game/ActorId.h"
 #include "game/ActorManager.h"
 #include "game/Camera.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/GameView.h"
+#include "game/Message.h"
 #include "game/Player.h"
+#include "game/act/act_four_sword_demo.h"
 #include "game/file_select_803BC6F0.h"
 
 #include <stdio.h>
@@ -133,6 +136,24 @@ struct GlobalField {
     const char* name;
     bool (*get)(Json& j);
 };
+
+MessageWindow_804AF490* window0() {
+    if (lbl_8053AD78 == NULL)
+        return NULL;
+    MessageWindow_804AF490* w = lbl_8053AD78->mWindows[0];
+    return w && w->field_0x48 ? w : NULL;
+}
+
+FourSwordCutscene_8049DA0C* four_sword() {
+    ActorManager_804A5800* am = stage_sub() ? stage_sub()->mActorManager : NULL;
+    for (s32 i = 0; am && i < am->getActorEnd(); i++) {
+        ActorBase_804A5770* a = am->getActor(i);
+        if (a && a->mActorId == ACTOR_DMSW)
+            return static_cast<FourSwordCutscene_8049DA0C*>(a);
+    }
+    return NULL;
+}
+
 const GlobalField kGlobals[] = {
     {"gGameRoot_8053AAF8->field_0x4c", [](Json& j) { return root() && (j.i(root()->field_0x4c), true); }},
     {"gGameRoot_8053AAF8->field_0x50", [](Json& j) { return root() && (j.i(root()->field_0x50), true); }},
@@ -160,6 +181,15 @@ const GlobalField kGlobals[] = {
     {"lbl_8053ADB0->field_0x7c", [](Json& j) { return lbl_8053ADB0 && (j.i(lbl_8053ADB0->field_0x7c), true); }},
     {"lbl_8053ADB0->field_0x114", [](Json& j) { return lbl_8053ADB0 && (j.i(lbl_8053ADB0->field_0x114), true); }},
     {"lbl_8053ADB0->field_0x116", [](Json& j) { return lbl_8053ADB0 && (j.i(lbl_8053ADB0->field_0x116), true); }},
+    // Player 1's message window: its phase, the answer the game reads when it
+    // closes (fn_8037EFB4), and its processor's choice count (0: no choice on
+    // screen) and cursor (0 is the first choice). Scripts answer prompts by these.
+    {"lbl_8053AD78->mWindows[0]->field_0x24", [](Json& j) { return window0() && (j.i(window0()->field_0x24), true); }},
+    {"lbl_8053AD78->mWindows[0]->field_0x2c", [](Json& j) { return window0() && (j.i(window0()->field_0x2c), true); }},
+    {"lbl_8053AD78->mWindows[0]->field_0x48->field_0x1a0", [](Json& j) { return window0() && (j.i(window0()->field_0x48->field_0x1a0), true); }},
+    {"lbl_8053AD78->mWindows[0]->field_0x48->field_0x168", [](Json& j) { return window0() && (j.i(window0()->field_0x48->field_0x168), true); }},
+    // The Four Sword in its pedestal (DMSW), only while the actor exists.
+    {"DMSW->field_0x234", [](Json& j) { return four_sword() && (j.i(four_sword()->field_0x234), true); }},
     // The stage's view (getGameView_802D6A9C), only while a stage is loaded.
     {"getGameView_802D6A9C()->mStage_0x4", [](Json& j) { return stage_sub() && (j.i(getGameView_802D6A9C()->mStage_0x4), true); }},
     {"getGameView_802D6A9C()->mLevel_0x8", [](Json& j) { return stage_sub() && (j.i(getGameView_802D6A9C()->mLevel_0x8), true); }},

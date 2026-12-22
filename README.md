@@ -22,12 +22,13 @@ before any game code runs (`platform/web/fsa_disc.js`, `platform/dol_data.cpp`).
 | Links (game + platform layer + Aurora) | yes |
 | Boots in Chrome over WebGPU | yes: threads, disc, archives, audio init, the Nintendo boot logo drawn by the game's own code |
 | Title screen | yes, rendered by the game's own code (J2D, J3D, particles) |
-| Menus and the new-quest opening | yes: mode/file/player select and the prologue narration |
+| Menus and the new-quest opening | yes: mode/file/player select, the whole prologue and drawing the Four Sword |
 | Input | keyboard (Enter = Start, Space = A, Shift = B, WASD = stick), gamepads, and an on-screen touch controller on phones and tablets |
 | Speed | 60 frames per 60 retraces everywhere tested; <= ~4 ms of CPU per frame |
-| Past the prologue | not yet (a message window does not advance) |
+| Past the prologue | yes: a new game runs from the title into Level 1 (`tools/harness_scripts/new_game.json`); every other stage was entered with `?stage=S-L` (docs/sweep), not reached by playing through |
 | Audio | yes: music, sound effects and movie sound through Web Audio (starts on the first key, touch or click); no reverb yet |
-| Saves, GBA views | not yet |
+| Saves | yes: the memory card is kept in the browser (IndexedDB) and survives a reload |
+| GBA views | not yet |
 
 ## Build and run (browser)
 

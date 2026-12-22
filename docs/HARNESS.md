@@ -164,6 +164,14 @@ narration), 900 reads of it, end. Serve it next to the page:
     node tools/web_run.mjs --cdp 9345 --url 'http://127.0.0.1:8825/?iso=local.iso&nosave=1&script=harness_scripts/opening.json' \
          --seconds 60 --out build/web-run/open --evals 'window.fsaDiagFlush()@58'
 
+`tools/harness_scripts/new_game.json` goes on from the same menus through the
+whole prologue: A through its messages, up to the Four Sword, Yes to its
+prompt, and on until Level 1 (stage 0, level 0) is running. It answers the
+prompt by the message window's state (`lbl_8053AD78->mWindows[0]->...`:
+`field_0x24` its phase, `field_0x2c` the answer, `field_0x48->field_0x1a0` the
+number of choices on screen, `field_0x48->field_0x168` the cursor) and follows
+the sword by `DMSW->field_0x234`. About 21,000 reads: use `fast=1`.
+
 ### Diagnostic pokes (`FSA_DIAG` builds only)
 
 For function traces (docs/DIAGNOSTICS.md, fntrace) of code paths a scripted

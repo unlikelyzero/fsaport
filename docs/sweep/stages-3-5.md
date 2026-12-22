@@ -23,12 +23,17 @@ with three other sweep agents, so the timings are noisy).
 | 4-1 | boss051.arc | yes | no | 4.2 / 0.7 (349) | Forest with fires; Kakariko gate cutscene + dialogue at ~100 s | none seen | - | - |
 | 4-2 | boss203.arc | yes | no | 0.7 / 1.0 (17) | Single Link by a Great-Fairy-like NPC on a dirt patch; walks the field | none seen | - | - |
 | 4-3 | boss053.arc | yes | no | 3.8 / 0.5 (103) | Dim field with Deku-scrub plants, reaches a castle wall | none seen | - | - |
-| 5-0 | boss060.arc | yes | no | 2.8 / 0.4 (89) | Desert; opening dialogue ("The road you must take is enveloped in a fierce wind") | **large opaque dark-grey (#202020) soft blobs drift over the desert and hide the Links** | (a) Aurora / port, see below | open |
-| 5-1 | boss061.arc | yes | no | 2.0 / 0.3 (86) | Desert with stairs | same blobs | (a) | open |
+| 5-0 | boss060.arc | yes | no | 2.8 / 0.4 (89) | Desert; opening dialogue ("The road you must take is enveloped in a fierce wind") | **large opaque dark-grey (#202020) soft blobs drift over the desert and hide the Links** | (a) Aurora / port, see below | ef057b8 |
+| 5-1 | boss061.arc | yes | no | 2.0 / 0.3 (86) | Desert with stairs | same blobs | (a) | ef057b8 |
 | 5-2 | boss205.arc | yes | no | 0.7 / 1.2 (18) | Single Link + dark-haired NPC by a fence | none seen | - | - |
-| 5-3 | boss063.arc | yes | no | 2.5 / 0.3 (78) | Desert, then a brick temple wall | same blobs | (a) | open |
+| 5-3 | boss063.arc | yes | no | 2.5 / 0.3 (78) | Desert, then a brick temple wall | same blobs | (a) | ef057b8 |
 
-## Open problem: desert heat-haze particles draw as opaque #202020 blobs (5-0, 5-1, 5-3)
+## Fixed: desert heat-haze particles draw as opaque #202020 blobs (5-0, 5-1, 5-3)
+
+Fixed by ef057b8: `GXCopyTex` ran before the draws still queued in Aurora's
+FIFO, so the capture held only the clear colour. Re-run on 2026-12-22 (Chrome,
+Metal): no blobs in 5-0, 5-1 or 5-3. The investigation, as written before the
+fix:
 
 What draws them: actor SEV2 (`act_environment_control_2.cpp`, param
 `00200000`, bit 21) sets `GameRootSub24_8016A3AC::field_0x1d2`, and
