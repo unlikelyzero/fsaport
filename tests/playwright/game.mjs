@@ -34,8 +34,10 @@ export class Game {
 
   // Load the page, run a harness script to its end (docs/HARNESS.md), then
   // take over the pad with the game paused.
-  async start({ script, stage, save } = {}) {
-    const q = new URLSearchParams({ iso: 'local.iso', fast: '1' });
+  async start({ script, stage, save, hearts } = {}) {
+    this.hearts = hearts;  // keep them full (fsa_test_heal)
+    const q = new URLSearchParams({ iso: 'local.iso' });
+    if (!process.env.WATCH) q.set('fast', '1');
     if (!save) q.set('nosave', '1');
     if (script) q.set('script', script);
     if (stage) q.set('stage', stage);
@@ -56,7 +58,7 @@ export class Game {
       };
     }, !!script);
     if (script) {
-      await this.page.waitForFunction(() => play.end, null, { timeout: 240_000 });
+      await this.page.waitForFunction(() => play.end, null, { timeout: process.env.WATCH ? 900_000 : 240_000 });
       const end = await this.page.evaluate(() => play.end);
       if (!end.includes('script_end')) throw new Error('script did not finish: ' + end);
     }
@@ -67,10 +69,11 @@ export class Game {
     const move = parseMove(text);
     for (const k of move.keys) await this.page.keyboard.down(k);
     await this.page.evaluate((m) => new Promise((done) => {
+      if (m.hearts) Module._fsa_test_heal();
       Module._fsa_touch_set(m.buttons, m.x, m.y, 0, 0);
       play.target = Module._fsa_harness_reads() + m.reads;
       play.done = done;
-    }), move);
+    }), { ...move, hearts: this.hearts });
     for (const k of move.keys) await this.page.keyboard.up(k);
   }
 

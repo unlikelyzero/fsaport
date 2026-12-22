@@ -8,7 +8,6 @@ import { Game } from './game.mjs';
 const ORDER = [0, 1, 2, 3, 4, 5, 6].flatMap((s) => [`${s}-0`, `${s}-1`, `${s}-3`]).concat('7-0', '7-2', '7-3', '9-3');
 
 test('every stage leads to the next, from a new game to the ending', async ({ page }) => {
-  test.setTimeout(900_000);
   const game = new Game(page), seen = [];
   await game.start({ script: 'scripts/new_game.json', save: true });
   let since = 0;  // the read the last new stage began at

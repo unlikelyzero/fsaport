@@ -1,16 +1,26 @@
 // Needs a build in build/web and your own disc image: FSA_ISO=/path/to/disc.iso npm test
+// WATCH=1: a visible window with sound, at normal speed.
 import { defineConfig } from '@playwright/test';
 
+const watch = !!process.env.WATCH;
 const port = Number(process.env.FSA_PORT || 8850);
 export default defineConfig({
   testDir: '.',
-  timeout: 15 * 60_000,
+  timeout: (watch ? 60 : 15) * 60_000,
   workers: 1,
+  // The playthrough twice over the same driver: `fast` wins every stage with a test
+  // hook, `legit` plays with the pad alone. `parts` is everything else.
+  projects: [
+    { name: 'fast', testMatch: 'fast.spec.mjs' },
+    { name: 'legit', testMatch: 'legit.spec.mjs' },
+    { name: 'parts', testMatch: /(bot|phones)\.spec\.mjs/ },
+  ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     channel: 'chrome',
     viewport: { width: 800, height: 600 },
-    launchOptions: { args: ['--enable-unsafe-webgpu', '--mute-audio'] },
+    headless: !watch,
+    launchOptions: { args: ['--enable-unsafe-webgpu', watch ? '--autoplay-policy=no-user-gesture-required' : '--mute-audio'] },
   },
   webServer: {
     command: `python3 tools/serve.py --port ${port} --phones --phones-bind 127.0.0.1 --phones-port ${port + 50} --dir build/web --iso "$FSA_ISO"`,

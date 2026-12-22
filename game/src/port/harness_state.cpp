@@ -709,6 +709,15 @@ extern "C" __attribute__((used, visibility("default"), export_name("fsa_harness_
     return out;
 }
 
+// Tests only: fills every Link's hearts.
+extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_heal"))) void fsa_test_heal() {
+    if (gPlayerManager_8053AC90 == NULL) return;
+    for (int i = 0; i < 4; i++) {
+        Player_804A6F38* p = gPlayerManager_8053AC90->mPlayers[i];
+        if (p != NULL && p->mLife_0xbfc > 0) p->mLife_0xbfc = p->mMaxLife_0xbf8;
+    }
+}
+
 // Tests only: puts the stage's goal under the leading Link, as GOL2 does once a
 // stage is won, so the game's own finish, results and next stage follow from
 // anywhere. The last stage has no goal: there it does what the final battle does

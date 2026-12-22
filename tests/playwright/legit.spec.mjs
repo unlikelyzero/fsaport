@@ -1,9 +1,9 @@
-// Level 1, one test per stage, each replaying a recorded single-player route
-// (routes/*.txt) read by read. The game is deterministic under the driver, so
-// a change in how it behaves leaves the Links somewhere else at the end.
+// The playthrough played fairly: the pad is all these use, no test hooks. One test per
+// stage, each following a route (routes/*.txt) of moves and of the bot's commands.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { Game } from './game.mjs';
+import { Bot } from './bot.mjs';
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -17,9 +17,8 @@ for (const s of stages) {
   test(s.name, async ({ page }) => {
     const game = new Game(page);
     await game.start(s.start);
-    for (const move of fs.readFileSync(new URL(`routes/${s.route}.txt`, import.meta.url), 'utf8').trim().split(/\s+/)) await game.move(move);
+    const { players: [link], globals: G } = await new Bot(game).play(fs.readFileSync(new URL(`routes/${s.route}.txt`, import.meta.url), 'utf8'));
     await page.screenshot({ path: test.info().outputPath('end.png') });
-    const { players: [link], globals: G } = await game.state();
     expect(`${G['getGameView_802D6A9C()->mStage_0x4']}-${G['getGameView_802D6A9C()->mLevel_0x8']}`).toBe(s.stage);
     expect([...link.mPos.slice(0, 2).map(Math.round), link.mLife_0xbfc]).toEqual(s.end);
     expect(game.errors).toEqual([]);
