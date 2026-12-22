@@ -1688,7 +1688,37 @@ extern "C" void fsa_harness_seed_on_stage(u32 seed) { sFsaSeedOnStage = (u64)see
 extern "C" u32 fsa_harness_players_on_stage(u8* kinds);  // game/src/port/harness_state.cpp
 #endif
 
+#ifdef __EMSCRIPTEN__
+extern "C" bool fsa_phone_connected(int port);  // platform/input.cpp
+extern "C" void fsa_phone_players(int mask);
+#endif
+
 void GameRoot_8049EF20::createModeScreen_80135020(s32 mode) {
+#ifdef __EMSCRIPTEN__
+    // Phones as controllers (docs/PHONE_GBA.md). The menus let more than one
+    // player in only with Game Boy Advances, so phones 2 to 4 join (and those
+    // gone leave) an adventure that player 1 plays with a controller, whenever
+    // a stage is built. field_0x7e: 0 one player leads all four Links, 1 each
+    // player has their own.
+    static bool sPhonesIn = false;
+    if (mode == 7 && field_0x7f == 1 && (field_0x83 & 3) == 2) {
+        u8 mask = 1, kinds = 2;
+        // No gaps: resetSlot_80254744 counts on the players being the first ones.
+        int last = fsa_phone_connected(3) ? 3 : fsa_phone_connected(2) ? 2 : fsa_phone_connected(1) ? 1 : 0;
+        for (int i = 1; i <= last; i++) {
+            mask |= (u8)(1 << i);
+            kinds |= (u8)(2 << (2 * i));
+        }
+        if (mask != 1 || sPhonesIn) {
+            sPhonesIn = mask != 1;
+            field_0x7e = sPhonesIn;
+            fsa_phone_players(sPhonesIn ? mask : 0);
+            mPlayerMask = (u8)(mask | (mask << 4));
+            field_0x83 = kinds;
+            OSReport("[phones] players 0x%x at stage build\n", mask);
+        }
+    }
+#endif
 #ifdef FSA_PORT
     if (mode == 7 && (sFsaSeedOnStage >> 32) != 0) {
         mRandom.setSeed((u32)sFsaSeedOnStage);

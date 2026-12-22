@@ -1,5 +1,6 @@
 // Input the page supplies on top of Aurora's (keyboard, gamepads): the
-// on-screen touch controller (platform/web/touch.js).
+// on-screen touch controller (platform/web/touch.js) in port 0, and phones
+// (platform/web/phones.js) in any port.
 //
 // JUTGamePad::read calls fsa_pad_after_read right after PADRead and before
 // the game clamps the sticks, so the touch state is merged into exactly what
@@ -37,7 +38,65 @@ extern "C" EMSCRIPTEN_KEEPALIVE void fsa_touch_set(int buttons, int stickX, int 
   g_touch.triggerR = clampTrigger(triggerR);
 }
 
+namespace {
+struct Phone {
+  bool connected = false;
+  PADStatus pad{};
+} g_phones[PAD_CHANMAX];
+int g_phonePlayers = 0;  // ports taking part in the stage as phones: plugged in until it ends
+}  // namespace
+
+// A phone's state, whole every time; `connected` 0 unplugs it.
+extern "C" EMSCRIPTEN_KEEPALIVE void fsa_phone_set(int port, int connected, int buttons, int stickX, int stickY, int cX,
+                                                   int cY, int triggerL, int triggerR) {
+  if (port < 0 || port >= PAD_CHANMAX)
+    return;
+  Phone& f = g_phones[port];
+  f.connected = connected != 0;
+  f.pad = {};
+  if (!f.connected)
+    return;
+  f.pad.button = (u16)buttons;
+  f.pad.stickX = clampStick(stickX);
+  f.pad.stickY = clampStick(stickY);
+  f.pad.substickX = clampStick(cX);
+  f.pad.substickY = clampStick(cY);
+  f.pad.triggerLeft = clampTrigger(triggerL);
+  f.pad.triggerRight = clampTrigger(triggerR);
+}
+
+extern "C" bool fsa_phone_connected(int port) { return port >= 0 && port < PAD_CHANMAX && g_phones[port].connected; }
+
+// Set when a stage is built (GameRoot::createModeScreen). The game stops for
+// everyone when a player's controller is unplugged, so a phone that leaves only
+// lets go; its player drops out when the next stage is built.
+extern "C" void fsa_phone_players(int mask) { g_phonePlayers = mask; }
+
+// For SIProbe (extern/aurora/lib/dolphin/si/si.cpp): a phone is a controller.
+extern "C" bool fsa_phone_plugged(int port) { return fsa_phone_connected(port) || (port >= 0 && ((g_phonePlayers >> port) & 1)); }
+
+static void merge_phone(PADStatus& p, const PADStatus& f) {
+  if (p.err != PAD_ERR_NONE) {
+    p = f;  // nothing else is plugged in there
+    p.err = PAD_ERR_NONE;
+    return;
+  }
+  p.button |= f.button;
+  p.stickX = further(p.stickX, f.stickX);
+  p.stickY = further(p.stickY, f.stickY);
+  p.substickX = further(p.substickX, f.substickX);
+  p.substickY = further(p.substickY, f.substickY);
+  if (f.triggerLeft > p.triggerLeft)
+    p.triggerLeft = f.triggerLeft;
+  if (f.triggerRight > p.triggerRight)
+    p.triggerRight = f.triggerRight;
+}
+
 extern "C" void fsa_pad_after_read(PADStatus* status) {
+  for (int i = 0; i < PAD_CHANMAX; i++) {
+    if (fsa_phone_plugged(i))
+      merge_phone(status[i], g_phones[i].pad);
+  }
   PADStatus& p = status[0];
   if (p.err == PAD_ERR_NONE) {
     p.button |= g_touch.buttons;

@@ -1,0 +1,142 @@
+// Phones as controllers (docs/PHONE_GBA.md): phone pages on this machine join
+// the game and each moves its own Link.
+import { test, expect } from '@playwright/test';
+
+let host, url, errors;
+async function join(browser) {
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push('phone: ' + e));
+  await page.goto(url);
+  return page;
+}
+const seated = (page, n) => expect(page.locator('body')).toHaveClass('p' + n);
+// Put a finger on the pad at (dx, dy) from its middle, or lift it.
+async function hold(page, dx, dy) {
+  page.cdp ||= await page.context().newCDPSession(page);
+  const r = await page.locator('#pad').boundingBox();
+  await page.cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart', touchPoints: [{ x: r.x + r.width * (0.5 + dx), y: r.y + r.height * (0.5 + dy) }],
+  });
+}
+const lift = (page) => page.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+// Each player's view: [kind, x, y, w, h], in thousandths of the picture.
+const views = () => host.evaluate(() => [0, 1, 2, 3].map((p) => {
+  const at = Module._fsa_phone_view(p) >> 2;
+  return [...HEAP32.subarray(at, at + 5)];
+}));
+async function startStage(stage, fast = 1) {
+  await host.goto(`/?iso=local.iso&nosave=1&fast=${fast}&stage=${stage}`);
+  await expect.poll(async () => (await host.evaluate(() => !!window.Module?.calledRun)) && (await views())[0][0], { timeout: 60_000 }).toBe(1);
+}
+
+test.beforeEach(async ({ page, baseURL }) => {
+  host = page; errors = [];
+  page.on('pageerror', (e) => errors.push('game: ' + e));
+  page.on('console', (m) => { if (/^main: |RuntimeError|RangeError/.test(m.text())) errors.push(m.text()); });
+  await page.goto('/');
+  await page.locator('#phones').click();
+  const shown = new URL(await page.locator('#phonespanel a').textContent());
+  url = `http://127.0.0.1:${Number(new URL(baseURL).port) + 50}/${shown.hash}`;
+});
+test.afterEach(async ({ browser }) => { for (const c of browser.contexts()) if (c !== host.context()) await c.close(); });
+
+test('four phones each move their own Link and see their own part of the picture', async ({ browser }) => {
+  const phones = [];
+  for (let i = 0; i < 4; i++) { phones.push(await join(browser)); await seated(phones[i], i); }
+  await expect((await join(browser)).locator('#say')).toContainText('Four players');
+
+  await startStage('0-1');
+  await host.waitForTimeout(6000);                     // the stage's opening
+  const before = await views();
+  expect(before.map((v) => v[0])).toEqual([1, 1, 1, 1]);
+  await hold(phones[0], 0.4, 0);                       // green right, red left
+  await hold(phones[1], -0.4, 0);
+  await expect.poll(async () => { const v = await views(); return v[0][1] - v[1][1]; })
+    .toBeGreaterThan(before[0][1] - before[1][1] + 60);
+  await lift(phones[0]); await lift(phones[1]);
+
+  for (const p of phones) {                            // a picture came, and it is not blank
+    await expect(p.locator('#say')).toBeEmpty();
+    await expect.poll(() => p.evaluate(() => {
+      const d = document.getElementById('view').getContext('2d').getImageData(0, 0, 480, 320).data;
+      return new Set(Array.from({ length: 200 }, (_, i) => d[i * 3072 + 1])).size;
+    })).toBeGreaterThan(8);
+  }
+  for (const [i, p] of phones.entries()) await p.screenshot({ path: `test-results/phone-${i}.png` });
+  await host.screenshot({ path: 'test-results/phones-game.png' });
+  expect(errors).toEqual([]);
+});
+
+test('a phone that leaves lets go and gets its Link back; a stage starts without it', async ({ browser }) => {
+  const phones = [];
+  for (let i = 0; i < 3; i++) { phones.push(await join(browser)); await seated(phones[i], i); }
+  const row = host.locator('#phonespanel li').nth(1);
+  await hold(phones[1], 0.4, 0);
+  await phones[1].reload();
+  await seated(phones[1], 1);
+  await expect(row).toContainText('playing');
+
+  await phones[1].close();                             // players 1 and 3 are left
+  await expect(row).toContainText('waiting');
+  await expect(row).toContainText('free', { timeout: 15_000 });
+  await startStage('0-1');
+  await host.waitForTimeout(6000);
+  const before = await views();
+  expect(before.map((v) => v[0])).toEqual([1, 1, 1, 0]);
+  await hold(phones[2], 0, 0.4);
+  await expect.poll(async () => (await views())[2][2]).not.toBe(before[2][2]);
+  await phones[2].close();                             // let go: it stops
+  await host.waitForTimeout(1000);
+  const stopped = (await views())[2];
+  await host.waitForTimeout(1000);
+  expect((await views())[2]).toEqual(stopped);
+  expect(errors).toEqual([]);
+});
+
+// A badly timed copy of the game's canvas is black. That shows at normal speed, hardly in fast mode.
+test('the picture does not flicker', async ({ browser }) => {
+  const phone = await join(browser);
+  await seated(phone, 0);
+  await startStage('0-1', 0);
+  await host.waitForTimeout(3000);
+  expect(await phone.evaluate(async () => {
+    const g = document.getElementById('view').getContext('2d');
+    let black = 0;
+    for (let i = 0; i < 90; i++) {
+      await new Promise((r) => setTimeout(r, 30));
+      const d = g.getImageData(0, 0, 480, 320).data;
+      black += Array.from({ length: 200 }, (_, j) => d[j * 3072 + 1]).every((v) => v < 5);
+    }
+    return black;
+  })).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('no control overlaps, notch or not, and each button sends its own key', async ({ browser }) => {
+  const phone = await join(browser);
+  await seated(phone, 0);
+  for (const [width, height, notch] of [[844, 390, 0], [844, 390, 59], [667, 325, 0], [390, 750, 0], [375, 600, 0]]) {
+    await phone.setViewportSize({ width, height });
+    await phone.evaluate((n) => { document.body.style.padding = `0 ${n}px`; }, notch);
+    expect(await phone.evaluate(() => {
+      const box = [...document.querySelectorAll('.k, #pad, #lcd')].map((e) => [e.id, e.getBoundingClientRect()]);
+      return box.flatMap(([a, p], i) => box.slice(i + 1)
+        .filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([b]) => a + '+' + b));
+    }), `${width}x${height}, notch ${notch}`).toEqual([]);
+  }
+  const sent = await phone.evaluate(() => {
+    const out = {}, send = ws.send;
+    ws.send = (m) => { if (/^i [1-9]/.test(m)) out.last = +m.slice(2); };
+    const keys = ['A', 'B', 'L', 'R', 'START', 'SELECT'].map((id) => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      const at = { pointerId: 9, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true };
+      document.body.dispatchEvent(new PointerEvent('pointerdown', at));
+      document.body.dispatchEvent(new PointerEvent('pointerup', at));
+      return out.last;
+    });
+    ws.send = send;
+    return keys;
+  });
+  expect(sent).toEqual([1, 2, 512, 256, 8, 4]);
+});

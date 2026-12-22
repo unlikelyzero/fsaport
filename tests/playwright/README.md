@@ -8,6 +8,8 @@ and your own disc image:
     FSA_ISO=/path/to/game.iso npm test
     FSA_ISO=/path/to/game.iso npm test -- -g Cave     # one stage
 
+- `phones.spec.mjs`: phone pages join the game, move their own Links and get a
+  steady picture (docs/PHONE_GBA.md).
 - `level1.spec.mjs`: one test per stage. Each replays `routes/STAGE.txt` and
   checks where Link ends up. A stage starts directly (`{ stage: '0-1' }`), so
   tests are independent and run in parallel; only Lake Hylia starts at the title.

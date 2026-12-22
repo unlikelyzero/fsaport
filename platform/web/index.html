@@ -107,6 +107,25 @@
   #bar button svg { display: block; margin: auto; }
   #bar button[aria-pressed="true"] { color: #fff; border-color: rgba(150, 200, 255, .7); }
 
+  /* Play with phones (platform/web/phones.js) */
+  #phonespanel {
+    position: fixed; z-index: 8; right: calc(var(--safe-r) + 10px); top: calc(var(--safe-t) + 48px); width: 270px;
+    max-height: calc(100% - 60px); overflow: auto; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--hair);
+    background: rgba(18, 20, 26, .96); font-size: 13px;
+  }
+  #phonespanel h2 { margin: 0 0 6px; font-size: 15px; }
+  #phonespanel p { margin: 0 0 10px; color: var(--muted); }
+  #phonespanel svg { display: block; width: 100%; border-radius: 6px; }
+  #phonespanel a { display: block; margin: 8px 0; color: #9cc4ff; word-break: break-all; -webkit-user-select: text; user-select: text; }
+  #phonespanel ol { margin: 0 0 10px; padding: 0; list-style: none; }
+  #phonespanel li { display: flex; justify-content: space-between; padding: 3px 0 3px 10px; border-left: 4px solid; margin-bottom: 3px; }
+  #phonespanel li span { color: var(--muted); }
+  #phonespanel .p0 { border-color: #3f9a4b; }
+  #phonespanel .p1 { border-color: #c4453f; }
+  #phonespanel .p2 { border-color: #3f74c4; }
+  #phonespanel .p3 { border-color: #8a55b8; }
+  #phonespanel .note { margin: 0; font-size: 12px; }
+
   #status { position: fixed; z-index: 7; left: calc(var(--safe-l) + 10px); top: calc(var(--safe-t) + 12px);
             color: var(--muted); font-size: 12px; pointer-events: none; }
   body.running.touch-on #status { display: none; }
@@ -284,6 +303,7 @@
 
 <div id="status">Loading…</div>
 <div id="bar">
+  <button id="phones" type="button" aria-expanded="false" hidden>Phones</button>
   <button id="touchtoggle" type="button" aria-pressed="false" title="On-screen controller">Pad</button>
   <button id="fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9"/></svg></button>
   <button id="logtoggle" type="button" aria-pressed="false" title="Log">Log</button>
@@ -930,6 +950,7 @@
   });
 </script>
 <script src="touch.js"></script>
+<script src="phones.js"></script>
 <script src="gputrace.js"></script>
 <script src="fsa.js"></script>
 </body>

@@ -306,6 +306,11 @@ Worth checking for in any code that misbehaves:
 - `SIProbe` reports a keyboard-bound port as a controller, as `PADRead` already
   treats it (`lib/dolphin/si/si.cpp`); FSA's GBA client probes before reading
   and dropped keyboard input otherwise.
+- `SIProbe` does the same for a port a phone plays (`fsa_phone_plugged`,
+  `platform/input.cpp`).
+- `PADStatus` has no `extButton`: the game passes an array of the console's
+  12-byte structs, so with 16-byte ones every port after the first was read from
+  the wrong place (port 4 saw L held down) (`include/dolphin/pad.h`).
 - The texture-object cache drops entries unused for 300 frames
   (`sweep_texture_cache`, `lib/gx/gx.cpp`): every `GXInitTexObj` is a new
   identity, so games that re-init per frame grew it without bound.

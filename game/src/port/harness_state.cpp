@@ -681,6 +681,7 @@ extern "C" int fsa_harness_diag_set(int id, double value) {
 
 #ifdef __EMSCRIPTEN__
 #include "game/Map.h"
+#include "JSystem/JUtility/JUTVideo.h"
 
 // The current screen's collision, for a test driver's path finding: "x y"
 // (the box's corner), then 64 rows of 64 cells of 8 units, '#' where the
@@ -701,6 +702,46 @@ extern "C" __attribute__((used, visibility("default"), export_name("fsa_harness_
         out[n++] = '\n';
     }
     out[n] = '\0';
+    return out;
+}
+
+// What a phone (platform/web/phones.js) shows for its player: a rectangle of
+// the picture in thousandths of its width and height, packed into out[1..4]
+// (x, y, w, h). out[0]: 0 the whole picture (menus, or not in this game), 1 a
+// Game Boy Advance screen's worth around the player's Link, 2 the player's own
+// window, for a Link who is indoors.
+extern "C" __attribute__((used, visibility("default"), export_name("fsa_phone_view"))) const int* fsa_phone_view(int player) {
+    static int out[5];
+    out[0] = out[1] = out[2] = 0;
+    out[3] = out[4] = 1000;
+    if (player < 0 || player > 3 || gGameRoot_8053AAF8 == NULL || gGameRoot2_8053AB10 == NULL ||
+        gGameRoot_8053AAF8->field_0x4c != 7 || !((gGameRoot_8053AAF8->mPlayerMask >> player) & 1) ||
+        gGameRoot2_8053AB10->field_0x24 == NULL || gGameRoot2_8053AB10->field_0x20 == NULL) {
+        return out;
+    }
+    f32 w = JUTVideo::getManager()->getFbWidth();
+    f32 h = JUTVideo::getManager()->getEfbHeight();
+    TileMap_804AA858* map = gGameRoot2_8053AB10->field_0x20;
+    if (map->field_0x210[player] && map->field_0x138[player] >= 40) {  // open all the way
+        out[0] = 2;
+        out[1] = (int)(map->field_0x190[player].field_0x0 * 1000 / w);
+        out[2] = (int)(map->field_0x190[player].field_0x4 * 1000 / h);
+        out[3] = (int)(map->field_0x190[player].field_0x8 * 1000 / w);
+        out[4] = (int)(map->field_0x190[player].field_0xc * 1000 / h);
+        return out;
+    }
+    s32 link = getRepresentativePlayer_8022EA0C(player);
+    const JGeometry::TVec3f* at = getPlayerLayer_8023DE58(link) < 8 ? getPlayerPos_8023E724(link) : getPlayerLastTvPos_8023E32C(link);
+    Vec screen;
+    gGameRoot2_8053AB10->field_0x24->worldToScreen_8030C5F0(at, false, true, &screen);
+    // 240 x 160 of a 4:3 picture: as wide as 0.4 of it and in the same shape.
+    int vw = 400, vh = 356;
+    int x = (int)(screen.x * 1000) - vw / 2, y = (int)(screen.y * 1000) - vh / 2;
+    out[0] = 1;
+    out[1] = x < 0 ? 0 : x > 1000 - vw ? 1000 - vw : x;
+    out[2] = y < 0 ? 0 : y > 1000 - vh ? 1000 - vh : y;
+    out[3] = vw;
+    out[4] = vh;
     return out;
 }
 #endif

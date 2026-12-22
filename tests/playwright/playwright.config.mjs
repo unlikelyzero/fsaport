@@ -13,7 +13,7 @@ export default defineConfig({
     launchOptions: { args: ['--enable-unsafe-webgpu', '--mute-audio'] },
   },
   webServer: {
-    command: `python3 tools/serve.py --port ${port} --dir build/web --iso "$FSA_ISO"`,
+    command: `python3 tools/serve.py --port ${port} --phones --phones-bind 127.0.0.1 --phones-port ${port + 50} --dir build/web --iso "$FSA_ISO"`,
     cwd: '../..',
     port,
   },

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Four Swords: Game Boy Advance</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14161c">
+<style>
+  /* The shell takes the Link's colour once the seat is known. */
+  :root { --shell: #4b5162; --edge: #343947; --key: #23262f; --ink: #e9ecf3; }
+  body.p0 { --shell: #3f9a4b; --edge: #2c7237; }
+  body.p1 { --shell: #c4453f; --edge: #92302b; }
+  body.p2 { --shell: #3f74c4; --edge: #2c5492; }
+  body.p3 { --shell: #8a55b8; --edge: #663b8b; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+  body {
+    position: fixed; inset: 0; background: var(--shell); color: var(--ink);
+    font: 600 14px/1.3 system-ui, -apple-system, sans-serif;
+    touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #gba { position: relative; width: 100%; height: 100%; container-type: size; }
+  /* The screen comes first: 3:2 and as large as fits between two columns that
+     leave thumbs room. Sizes are of the room left by a notch and the browser's
+     bars (cqw, cqh), which vw and vh do not know.
+     --w: the screen's width, --side: a column's, --c: the pad's and the buttons'. */
+  #gba > * {
+    --side: max(116px, (100cqw - 150cqh) / 2); --w: calc(100cqw - 2 * var(--side));
+    --c: min(var(--side) - 6px, 46cqh, 190px);
+  }
+  #lcd { position: absolute; left: calc(50% - var(--w) / 2); top: calc(50% - var(--w) / 3); width: var(--w); height: calc(var(--w) * 2 / 3); background: #0c0d11; }
+  #view { display: block; width: 100%; height: 100%; }
+  #say { position: absolute; inset: 0; display: grid; place-content: center; padding: 8%; text-align: center; background: rgba(12, 13, 17, .86); }
+  #say:empty { display: none; }
+  #who { position: absolute; left: 0; top: 6px; width: var(--side); text-align: center; font-size: 11px; }
+
+  .k { position: absolute; display: grid; place-items: center; background: var(--key); color: #c3c9d6; box-shadow: 0 3px 0 var(--edge); }
+  .k.down { background: #0f1116; color: #fff; box-shadow: none; translate: 0 2px; }
+  #pad, #face { position: absolute; top: calc(50% - var(--c) / 2); width: var(--c); height: var(--c); }
+  #pad { left: calc((var(--side) - var(--c)) / 2); }
+  #face { right: calc((var(--side) - var(--c)) / 2); display: grid; grid-template-columns: 1fr 1fr; gap: 6%; }
+  .round { position: static; border-radius: 50%; font-size: calc(var(--c) * .17); line-height: 1; place-content: center; }
+  .round small { font-size: max(9px, calc(var(--c) * .075)); color: #8a91a1; }
+  #SELECT, #START { bottom: 10px; width: 80px; height: 34px; border-radius: 9em; font-size: 11px; }
+  #SELECT { left: calc(var(--side) / 2 - 40px); }
+  #START { right: calc(var(--side) / 2 - 40px); }
+  #pad i { position: absolute; background: var(--key); }
+  #pad i:nth-child(1) { left: 33.3%; right: 33.3%; top: 0; bottom: 0; border-radius: 14% / 5%; }
+  #pad i:nth-child(2) { top: 33.3%; bottom: 33.3%; left: 0; right: 0; border-radius: 5% / 14%; }
+  #pad b { position: absolute; width: 33.3%; height: 33.3%; display: grid; place-items: center; font-size: calc(var(--c) * .13); color: #8a91a1; }
+  #pad b.down { color: #fff; }
+  #pad [data-d="64"] { left: 33.3%; top: 0; }
+  #pad [data-d="128"] { left: 33.3%; bottom: 0; }
+  #pad [data-d="32"] { left: 0; top: 33.3%; }
+  #pad [data-d="16"] { right: 0; top: 33.3%; }
+
+  @media (orientation: portrait) {
+    #gba > * {
+      --w: min(100cqw, (100cqh - 230px) * 1.5); --side: 50cqw;
+      --c: min(44cqw, 100cqh - var(--w) * 2 / 3 - 64px, 190px);
+    }
+    #lcd { top: 0; }
+    #pad, #face { top: auto; bottom: calc(52px + (100cqh - var(--w) * 2 / 3 - 52px - var(--c)) / 2); }
+    #who { left: 50%; top: auto; bottom: 20px; width: auto; translate: -50% 0; }
+    #SELECT { left: 14px; }
+    #START { right: 14px; }
+  }
+</style>
+</head>
+<body>
+<div id="gba">
+  <div id="lcd"><canvas id="view" width="480" height="320"></canvas><div id="say" role="status">Connecting…</div></div>
+  <div id="pad"><i></i><i></i><b data-d="64">▲</b><b data-d="128">▼</b><b data-d="32">◀</b><b data-d="16">▶</b></div>
+  <!-- Hold L and press the pad for a formation. -->
+  <div id="face">
+    <div class="k round" id="L" data-k="512">L<small>group</small></div>
+    <div class="k round" id="R" data-k="256">R<small>lift</small></div>
+    <div class="k round" id="B" data-k="2">B<small>sword</small></div>
+    <div class="k round" id="A" data-k="1">A<small>item</small></div>
+  </div>
+  <div class="k" id="SELECT" data-k="4">SELECT</div>
+  <div class="k" id="START" data-k="8">START</div>
+  <div id="who"></div>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id), say = $('say'), pad = $('pad');
+const keyEls = [...document.querySelectorAll('.k')].map((el) => ({ el, bit: +el.dataset.k }));
+const dirEls = [...pad.querySelectorAll('b')].map((el) => ({ el, bit: +el.dataset.d }));
+const NAMES = ['Green', 'Red', 'Blue', 'Purple'];
+// Which phone this is, so that it gets its own Link back after a reload.
+let me = Math.random().toString(36).slice(2, 14);
+try { me = localStorage.getItem('fsa.phone') || me; localStorage.setItem('fsa.phone', me); } catch { /* private mode */ }
+
+let ws, sent = -1;
+const fingers = new Map();       // pointerId -> { pad: bool, bits }
+
+function connect() {
+  const code = location.hash.slice(1).toUpperCase();
+  if (!code) { say.textContent = 'Scan the code on the game\'s screen to join.'; return; }
+  const here = ws = new WebSocket(`ws://${location.host}/join?${encodeURIComponent(code)}.${me}`);
+  here.onmessage = async (e) => {
+    if (typeof e.data === 'string') {
+      const { player } = JSON.parse(e.data);
+      document.body.className = 'p' + player;
+      $('who').textContent = `Player ${player + 1} · ${NAMES[player]} Link`;
+      say.textContent = 'Waiting for the game…';
+      sent = -1; send();
+      return;
+    }
+    try {
+      const img = await createImageBitmap(e.data);
+      $('view').getContext('2d').drawImage(img, 0, 0);
+      img.close(); say.textContent = '';
+    } catch { /* a broken picture: ask for the next */ }
+    if (here.readyState === 1) here.send('k');
+  };
+  here.onclose = (e) => {
+    fingers.clear(); show(0);
+    const why = {
+      4001: 'This Link moved to another page.',
+      4003: 'That code is out of date. Scan the new one on the game\'s screen.',
+      4004: 'Four players are in already.',
+    }[e.code];
+    say.textContent = why || 'Connection lost. Trying again…';
+    if (!why) setTimeout(connect, 1000);
+  };
+}
+addEventListener('hashchange', () => location.reload());
+setInterval(() => { if (ws?.readyState === 1) ws.send('p'); }, 2000);
+
+function show(keys) {
+  for (const { el, bit } of [...keyEls, ...dirEls]) el.classList.toggle('down', !!(keys & bit));
+}
+function send() {
+  let keys = 0;
+  for (const f of fingers.values()) keys |= f.bits;
+  if (keys === sent) return;
+  if (sent >= 0 && keys & ~sent && navigator.vibrate) navigator.vibrate(8);
+  show(keys);
+  if (ws?.readyState === 1) { ws.send('i ' + keys); sent = keys; }
+}
+
+// The pad: eight ways by angle, from anywhere in its square, and wherever the
+// finger slides once it is on it.
+function direction(x, y) {
+  const r = pad.getBoundingClientRect(), dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2;
+  if (Math.hypot(dx, dy) < r.width * .1) return 0;
+  const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) & 7;    // 0 right, 2 down, 4 left, 6 up
+  return [16, 16 | 128, 128, 128 | 32, 32, 32 | 64, 64, 64 | 16][a];
+}
+function onPad(x, y) {
+  const r = pad.getBoundingClientRect(), s = r.width * .1;
+  return x > r.left - s && x < r.right + s && y > r.top - s && y < r.bottom + s;
+}
+// The nearest button within reach, so a thumb can be off and can roll from B to A.
+function buttonAt(x, y) {
+  let best = 0, least = 1.45;
+  for (const { el, bit } of keyEls) {
+    const r = el.getBoundingClientRect();
+    const d = Math.max(Math.abs(x - r.left - r.width / 2) / (r.width / 2), Math.abs(y - r.top - r.height / 2) / (r.height / 2));
+    if (d < least) { least = d; best = bit; }
+  }
+  return best;
+}
+
+addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const isPad = onPad(e.clientX, e.clientY);
+  fingers.set(e.pointerId, { pad: isPad, bits: (isPad ? direction : buttonAt)(e.clientX, e.clientY) });
+  send();
+});
+addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  f.bits = (f.pad ? direction : buttonAt)(e.clientX, e.clientY);
+  send();
+});
+const lift = (e) => { if (fingers.delete(e.pointerId)) send(); };
+addEventListener('pointerup', lift);
+addEventListener('pointercancel', lift);
+// The browser's bars take room from the screen. Once only, so leaving full screen
+// sticks. iPhones have no such call; there, Add to Home Screen does it.
+addEventListener('pointerup', () => document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}), { once: true });
+const dropAll = () => { fingers.clear(); send(); };
+addEventListener('blur', dropAll);
+document.addEventListener('visibilitychange', dropAll);
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });   // iOS: no zoom, no magnifier
+connect();
+</script>
+</body>
+</html>

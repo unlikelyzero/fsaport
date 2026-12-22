@@ -17,7 +17,12 @@ block numbers only, no disc data.
 
 With --diag DIR the page's diagnostics streams (platform/diag.cpp) are kept:
 each POST to /diag is "<run>\t<name>\n" then JSON lines, appended to
-DIR/<run>/<name>.jsonl."""
+DIR/<run>/<name>.jsonl.
+
+With --phones, phones on the same network can join as controllers: the page
+gets a Phones button with a QR code. They reach a second port (8900, or
+--phones-port) that has the phone page only (tools/phones.py); this server,
+with the disc, still answers this machine alone."""
 import argparse, datetime, http.server, json, os, re, threading
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -34,7 +39,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
     def guess_type(self, path):
         return 'application/wasm' if str(path).endswith('.wasm') else super().guess_type(path)
+    hub = None
     def do_GET(self):
+        if self.path == '/phones':
+            if not self.hub:
+                return self.send_error(404)
+            if (self.headers.get('Upgrade') or '').lower() != 'websocket':
+                self.send_response(204)  # the page asking whether there is one
+                return self.end_headers()
+            if not phones.local_page(self):
+                return self.send_error(403)
+            return self.hub.run_host(self)
         rng = self.headers.get('Range')
         path = self.translate_path(self.path)
         m = re.match(r'bytes=(\d+)-(\d*)', rng or '')
@@ -156,6 +171,9 @@ ap.add_argument('--iso')
 ap.add_argument('--logs')
 ap.add_argument('--record-manifest', action='store_true')
 ap.add_argument('--diag')
+ap.add_argument('--phones', action='store_true')
+ap.add_argument('--phones-port', type=int, default=8900)
+ap.add_argument('--phones-bind', default='0.0.0.0')
 a = ap.parse_args()
 if a.diag:
     Handler.diag = os.path.abspath(a.diag)
@@ -166,4 +184,8 @@ if a.logs:
     Handler.logs = os.path.abspath(a.logs)
     os.makedirs(Handler.logs, exist_ok=True)
 os.chdir(a.dir)
+if a.phones:
+    import phones
+    Handler.hub = phones.start(a.phones_bind, a.phones_port, os.path.abspath('phone.html'))
+    print('phones:', Handler.hub.url(), flush=True)
 http.server.ThreadingHTTPServer(('127.0.0.1', a.port), Handler).serve_forever()
