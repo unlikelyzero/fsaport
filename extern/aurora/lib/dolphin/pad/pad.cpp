@@ -1203,8 +1203,10 @@ static void install_default_keyboard_bindings_port0() {
       PADKeyAxisBinding{SDL_SCANCODE_LEFT,  PAD_AXIS_RIGHT_X_NEG, 100},
       PADKeyAxisBinding{SDL_SCANCODE_UP,    PAD_AXIS_RIGHT_Y_POS, 100},
       PADKeyAxisBinding{SDL_SCANCODE_DOWN,  PAD_AXIS_RIGHT_Y_NEG, 100},
-      PADKeyAxisBinding{PAD_KEY_INVALID,    PAD_AXIS_TRIGGER_L,   0},
-      PADKeyAxisBinding{PAD_KEY_INVALID,    PAD_AXIS_TRIGGER_R,   0},
+      // As on a real pad, a full press is the click (above) and the analog pull;
+      // the game reads only the pull in a stage (R lifts, L gathers).
+      PADKeyAxisBinding{SDL_SCANCODE_Z,     PAD_AXIS_TRIGGER_L,   0},
+      PADKeyAxisBinding{SDL_SCANCODE_C,     PAD_AXIS_TRIGGER_R,   0},
   };
   state.m_mappingsSet = true;
 }
