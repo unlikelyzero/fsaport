@@ -678,3 +678,29 @@ extern "C" int fsa_harness_diag_set(int id, double value) {
     return 1;
 }
 #endif  // FSA_DIAG
+
+#ifdef __EMSCRIPTEN__
+#include "game/Map.h"
+
+// The current screen's collision, for a test driver's path finding: "x y"
+// (the box's corner), then 64 rows of 64 cells of 8 units, '#' where the
+// game's own query says the tile blocks. Actors are not in it.
+// (EMSCRIPTEN_KEEPALIVE by hand: game units do not see emscripten.h)
+extern "C" __attribute__((used, visibility("default"), export_name("fsa_harness_map"))) const char* fsa_harness_map(int layer) {
+    static char out[32 + 64 * 65];
+    GameView_804A9950* view = getGameView_802D6A9C();
+    const JGeometry::TBox2f& box = layer < 8 ? view->mVisibleBox : view->field_0xdc;
+    int n = snprintf(out, 32, "%d %d\n", (int)box.i.x, (int)box.i.y);
+    for (int y = 0; y < 64; y++) {
+        for (int x = 0; x < 64; x++) {
+            JGeometry::TVec2f pos;
+            pos.x = box.i.x + x * 8 + 4;
+            pos.y = box.i.y + y * 8 + 4;
+            out[n++] = fn_802260DC(&pos, layer, false) ? '#' : '.';
+        }
+        out[n++] = '\n';
+    }
+    out[n] = '\0';
+    return out;
+}
+#endif

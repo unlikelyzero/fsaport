@@ -341,7 +341,7 @@ Worth checking for in any code that misbehaves:
   that call Aurora uses its preference directory, which is in memory only.
 - In a stage the D-pad is not a direction (`pollInputs_8030A43C` turns it into
   X), so Yes / No prompts there take the stick; in the menus both work.
-- Next: GBA views; the audio FX (reverb) lines; playing on past Level 1.
+- Next: per-player GBA views; the audio FX (reverb) lines; playing on past Level 1.
 - Debugging: `FSA_TRACE=ON` enables `[trace]`/`[heap]`/`[blo]` reports;
   `tools/web_cycle.sh NAME SECONDS EVERY KEYS EVALS` rebuilds and runs once in
   a private Chromium over CDP, pressing keys and evaluating JS at given times;
