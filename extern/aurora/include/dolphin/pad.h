@@ -100,10 +100,13 @@ typedef struct PADStatus {
   u8 analogA;
   u8 analogB;
   s8 err;
-#ifdef TARGET_PC
-  u32 extButton;
-#endif
+  // No extButton (fsaport change): the game's PADStatus is the console's 12
+  // bytes, and it hands PADRead and PADClamp an array of four.
 } PADStatus;
+
+#ifdef __cplusplus
+static_assert(sizeof(PADStatus) == 12, "PADStatus must match the game's");
+#endif
 
 typedef enum PADAxisSign {
   AXIS_SIGN_NEGATIVE = -1,
