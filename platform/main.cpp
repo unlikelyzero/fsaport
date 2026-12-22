@@ -8,6 +8,8 @@
 #include <cstdio>
 
 int fsa_game_main();
+// Aurora's (its dolphin/card.h clashes with the decomp's SDK header).
+extern "C" void CARDDetectDolphin(int chan);
 
 namespace {
 void log_callback(AuroraLogLevel level, const char* module, const char* message, unsigned int) {
@@ -31,6 +33,9 @@ int main(int argc, char** argv) {
     config.mem1Size = 64 * 1024 * 1024;  // the GameCube had 24 MB; host structs are larger
     config.mem2Size = 16 * 1024 * 1024;  // ARAM
     aurora_initialize(argc, argv, &config);
+    // Cards under /save, the directory the page keeps in IndexedDB
+    // (platform/web/fsa_save.js); the default is in memory only.
+    CARDDetectDolphin(-1);
 
     platform_threads_init();
     OSInit();
