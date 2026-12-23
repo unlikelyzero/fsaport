@@ -1,0 +1,6 @@
+chase:SLK2 settle .:300 say settle .:120 say settle @2304,590? settle chase:SLK2 settle .:200 say
+settle .:60 @256,206 U:14 .:120 say settle .:60 D:4 .:30 settle .:300 .:20 D:14 U:20 .:120 settle
+chase:SLK2 settle together .:200 say settle @191,196 .:60 say settle @256,206? @2150,576 L:20 .:60
+say .:60 say settle L:16 .:4 .+A:3 .:80 .:1 settle say settle @2110,523 L:10 .:4 .+A:3 .:60 say
+settle .:60 say settle @2110,555 L:10 .:4 .+A:3 .:60 say settle .:60 say settle @2110,588 L:10 .:4
+.+A:3 .:60 say settle .:60 say settle @2110,619 L:10 .:4 .+A:3 .:60 say settle .:60 say settle

@@ -12,6 +12,8 @@ buttons and a cropped live picture of its own Link. Works on a real phone;
 - The D-pad walks. Four buttons in a block: A item, B sword, R lifts, L gathers
   the Links, and L with a direction makes a formation. Select is the GameCube's X.
 
+- Plain `http` unless given a certificate: see "HTTPS" below.
+
 The rest is the plan; steps 2 to 5 are not built. "Checked" means read in this
 repo's code; "estimate" and "to test" mean what they say.
 
@@ -113,8 +115,8 @@ network. It relays; it never parses game data.
   that; how formations are given there is **to test**, not assumed.
 - On a plain `http://` page browsers withhold some features, notably keeping the
   screen awake. iPhones also have no full-screen for ordinary pages (adding to
-  the Home Screen gets close). HTTPS with a local certificate would fix the
-  first, at the price of a warning people have to click through. Start without.
+  the Home Screen gets close). HTTPS lifts the first
+  (next section); the page does not use it to stay awake yet.
 - When the player's Link is on the TV, the phone shows what the original did
   (to check against the client's modes), so eyes go to the right screen.
 
@@ -123,6 +125,88 @@ network. It relays; it never parses game data.
 Target: button to game under 50 ms. Expected parts, all estimates: Wi-Fi 5 to
 20 ms, relay under 1 ms, up to one 16.7 ms frame waiting for the next pad read.
 Measure with a time stamp echoed by the game tab before tuning anything.
+
+## HTTPS
+
+Optional. Without a certificate everything works over `http`, and offline.
+
+**What it gains.** Others on the Wi-Fi can no longer read the join code, buttons
+and pictures, or alter the page. Browsers treat the page as secure, which allows
+features such as keeping the screen awake (not used yet). It makes nothing
+faster and gives iPhones no full screen. **What it costs:** a domain, a DNS
+record that has to follow the Mac, renewals, and phones that need working DNS to join.
+
+### How it fits together
+
+- **The name.** Browsers trust a certificate for a public name, not for `.local`
+  or `192.168.x.x`. Use a name in a domain you control, for example
+  `phones.example.com`, with an A record holding the Mac's LAN address. At most
+  32 characters with a four-digit port: the QR code holds no more.
+- **Proving it is yours.** Let's Encrypt cannot reach the Mac, so use its
+  [DNS-01 challenge](https://letsencrypt.org/docs/challenge-types/): the ACME
+  client puts a TXT record at `_acme-challenge.phones.example.com`. Nothing is
+  opened to the internet. Never forward port 8900 on the router.
+- **A changed address.** On another network the Mac has another address and the
+  A record is wrong; the certificate is still good. Change the record, with a
+  short TTL (60 s). `serve.py` and the Phones panel say when the name does not
+  lead to this Mac, and which address it should have. At home, a DHCP
+  reservation keeps the address the same.
+- **Routers that say no.** Some drop public names with private addresses ("DNS
+  rebind protection": FRITZ!Box, pfSense, dnsmasq's `--stop-dns-rebind`). Add the
+  name to the router's exceptions. Where you cannot, use `http`.
+- **What becomes public.** The name, for good: Let's Encrypt puts every
+  certificate in [public logs](https://letsencrypt.org/docs/ct-logs/). Choose one
+  that says nothing about you, or get a wildcard (`*.example.com`), which logs only
+  that. Anyone who knows the name can look up the LAN address; it is of no use
+  outside your network. The join code is never published.
+
+### Getting a certificate
+
+Any ACME client with DNS-01 will do. This is [lego](https://go-acme.github.io/lego/)
+version 5; its [provider list](https://go-acme.github.io/lego/dns/) gives the
+name for `--dns` and the variable for the token. Cloudflare is the example. The
+commands are from lego's documentation and have not been run for this project yet.
+
+1. Make a DNS API token for this one zone only (Cloudflare: Zone Read and DNS Edit),
+   and put it in a file outside the repo that only you can read (`chmod 600`).
+2. Try the staging server first. It has generous limits, and its certificates are
+   not trusted by browsers. Using it means accepting Let's Encrypt's terms
+   (`--accept-tos`); an e-mail address is optional.
+
+   ```
+   CLOUDFLARE_DNS_API_TOKEN_FILE=~/.fsa-tls/token lego run --server letsencrypt-staging \
+     --path ~/.fsa-tls/staging --dns cloudflare --domains phones.example.com
+   ```
+
+3. Then the real one: the same without `--server`, and with `--path ~/.fsa-tls/live`.
+4. Point the A record at the Mac's address (`ipconfig getifaddr en0` for Wi-Fi).
+
+### Using it
+
+```
+python3 tools/serve.py --phones --phones-host phones.example.com \
+  --phones-cert ~/.fsa-tls/live/certificates/phones.example.com.crt \
+  --phones-key ~/.fsa-tls/live/certificates/phones.example.com.key
+```
+
+The certificate file must hold the whole chain (lego's `.crt`, certbot's
+`fullchain.pem`). At the start the server joins once as a phone would and stops if
+the certificate is out of date or is not for that name. The key can sign as your
+name: keep it out of the repo and out of `build/web`.
+
+### Renewing
+
+Run step 3 again, then restart `serve.py`, which reads the certificate only when it
+starts and prints its last day. lego works out from the certificate whether renewal
+is due, so the command can run before each session. Let's Encrypt
+[no longer sends expiry e-mails](https://letsencrypt.org/docs/expiration-emails/).
+
+Certificates last 90 days,
+[64 from 10 February 2027](https://letsencrypt.org/2026/10/07/64-day-certs) and
+[45 from 16 February 2028](https://letsencrypt.org/2025/12/02/from-90-to-45), so
+do not count on a fixed 60-day interval. At most
+[5 certificates a week](https://letsencrypt.org/docs/rate-limits/) for the same set
+of names: another reason to practise on staging.
 
 ## Plan
 

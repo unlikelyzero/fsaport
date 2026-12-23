@@ -15,9 +15,13 @@
 
   const button = document.getElementById('phones');
   const canvas = document.getElementById('canvas');
+  // ?players=4 starts a stage with four Links before their phones are in; a phone
+  // that joins later takes its Link over. Player 1 always plays, by keyboard too.
+  const PLAYERS = +new URLSearchParams(location.search).get('players') || 0;
+  const starts = (port) => port > 0 && port < PLAYERS;
   // here: connected now. plugged: the game still sees a controller.
-  const seats = [0, 1, 2, 3].map((port) => ({ port, here: false, plugged: false, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false }));
-  let ws = null, url = '', panel = null, last = 0;
+  const seats = [0, 1, 2, 3].map((port) => ({ port, here: false, plugged: starts(port), keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false }));
+  let ws = null, url = '', warn = '', panel = null, last = 0;
 
   // A GBA has no stick: the pad walks. L with a direction makes a formation
   // (the C-stick), L alone gathers the Links, Select is X, as on a linked GBA.
@@ -32,7 +36,7 @@
 
   function apply(seat) {
     clearTimeout(seat.timer);
-    if (!Module.calledRun) { seat.timer = setTimeout(apply, 200, seat); return; }
+    if (!window.Module?.calledRun) { seat.timer = setTimeout(apply, 200, seat); return; }
     // A tap can start and end between two pad reads: keep it down a moment.
     const now = performance.now();
     let keys = seat.keys, wait = 0;
@@ -52,7 +56,7 @@
   }
 
   function onText(text) {
-    if (text[0] === '{') { url = JSON.parse(text).url; button.hidden = false; draw(); return; }
+    if (text[0] === '{') { ({ url, warn = '' } = JSON.parse(text)); button.hidden = false; draw(); return; }
     const m = /^([0-3]) (join|leave|k|p|i (\d{1,4}))$/.exec(text);
     if (!m) return;
     const seat = seats[+m[1]];
@@ -63,7 +67,7 @@
     } else if (m[2] === 'leave') {
       Object.assign(seat, { here: false, keys: 0, since: {}, ready: false });
       apply(seat);             // let go of everything now, unplug if it stays away
-      seat.away = setTimeout(() => { seat.plugged = false; apply(seat); draw(); }, AWAY);
+      seat.away = setTimeout(() => { seat.plugged = starts(seat.port); apply(seat); draw(); }, AWAY);
       draw();
     } else if (m[2] === 'k') seat.ready = true;
     else if (m[3]) setKeys(seat, +m[3] & 1023);
@@ -108,11 +112,10 @@
     const link = panel.querySelector('a');
     panel.querySelector('.qr').innerHTML = url ? qrSvg(url) : '';
     link.textContent = link.href = url;
-    panel.querySelector('.note').textContent = /\/\/127\./.test(url)
-      ? 'This computer is not on a network, so phones cannot reach it.'
-      : 'Players 2 to 4 join when the next stage starts. Phones must be on the same Wi-Fi. If one cannot connect, allow incoming connections if this computer asks; guest networks often keep devices apart.';
+    panel.querySelector('.note').textContent = warn ||
+      'Players 2 to 4 join when the next stage starts. Phones must be on the same Wi-Fi. If one cannot connect, allow incoming connections if this computer asks; guest networks often keep devices apart.';
     panel.querySelector('ol').innerHTML = seats.map((s) =>
-      `<li class="p${s.port}">${NAMES[s.port]} <span>${s.here ? 'playing' : s.plugged ? 'lost, waiting…' : 'free'}</span></li>`).join('');
+      `<li class="p${s.port}">${NAMES[s.port]} <span>${s.here ? 'playing' : starts(s.port) ? 'waiting for a phone' : s.plugged ? 'lost, waiting…' : 'free'}</span></li>`).join('');
   }
   function toggle() {
     if (panel) { panel.remove(); panel = null; } else {
@@ -185,6 +188,8 @@
       if (e.code !== 4001) setTimeout(connect, 2000);   // 4001: another tab has the phones now
     };
   }
+
+  for (const s of seats) if (s.plugged) apply(s);
 
   fetch('phones').then((r) => {
     if (r.status !== 204) return;                       // this server has no phones

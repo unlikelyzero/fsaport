@@ -44,8 +44,10 @@ export class Bot {
       this.pending = (this.pending + Number(m.split(':')[1])) % 60;
     }
   }
-  // One word of a route: a move, or a command (README.md). False when it fails.
+  // One word of a route: a move, or a command (README.md). False when it fails;
+  // `word?` may fail.
   async run(word) {
+    if (word.endsWith('?')) { await this.run(word.slice(0, -1)); return true; }
     const [name, kind] = word.split(':');
     if (name === 'done') { this.until?.pop(); return true; }
     if (name === 'until') { (this.until ??= []).push(kind); return true; }
@@ -76,7 +78,10 @@ export class Bot {
     const s = await this.game.look(), me = s.players?.[this.who];
     if (!me) return false;
     for (const what of this.until) {
-      if (!/^\d/.test(what)) { if (s.actors.some((a) => a.mActorId === what && a.mLayer_0x4 === me.mLayer_0x3b4)) return true; continue; }
+      if (!/^\d/.test(what)) {  // KIND: one is here; !KIND: none is left
+        if (s.actors.some((a) => a.mActorId === what.replace('!', '') && a.mLayer_0x4 === me.mLayer_0x3b4) !== what.startsWith('!')) return true;
+        continue;
+      }
       const m = await this.map(me.mLayer_0x3b4), cell = ([x, y]) => [Math.floor((x - m.x) / CELL), Math.floor((y - m.y) / CELL)];
       if (findPath((x, y) => m.rows[y]?.[x] !== '.', cell(me.mPos), cell(what.split(',').map(Number))).length) return true;
     }
@@ -100,7 +105,10 @@ export class Bot {
     if (!this.s && !/^([UDLR]{1,2}|\.)[+:]/.test(word)) await this.align();
     const [name, arg = ''] = word[0] === '@' ? ['@', word.slice(1)] : word.split(':'), at = arg.split(',').map(Number);
     if (name === '@') return this.walk(...at);
+    if (name === 'settle') { await this.sync(); return true; }
     if (name === 'push') return this.push(...at);
+    if (name === 'posts') return this.posts(at);
+    if (name === 'claws') return this.claws(...arg.split(','));
     if (name === 'solo') return this.solo('grbp'.indexOf(arg));
     if (name === 'fight') return this.fight(at[0] || 70);
     if (name === 'burn') return this.fight(at[0] || 70, 12, true);
@@ -108,7 +116,15 @@ export class Bot {
     if (name === 'nudge') return this.nudge(...at);
     if (name === 'swing') return this.swing(arg);
     if (name === 'flank') return this.flank(arg);
+    if (name === 'rush') return this.rush(...arg.split(','));
+    if (name === 'volley') return this.volley(...at.map((n) => n || undefined));
+    if (name === 'swim') return this.swim(...at);
+    if (name === 'snipe') return this.snipe(...arg.split(','));
+    if (name === 'sortie') return this.sortie(...arg.split(','));
+    if (name === 'dive') return this.dive(...arg.split(',').map(Number));
     if (name === 'cut') return this.cut(...at);
+    if (name === 'blast') return this.blast(arg);
+    if (name === 'race') return this.race(...at);
     if (name === 'guard') return this.guard(at[0] || 4);
     if (name === 'mow') return this.mow(arg);
     if (name === 'chase') return this.chase(arg);
@@ -148,6 +164,7 @@ export class Bot {
     }
     this.life = me.mLife_0xbfc;
     if (this.life <= 0) throw new Loop('Link is down');
+    if (this.s.globals[MSG]) return;  // reading: `say` counts the pages
     const near = this.s.actors.filter((a) => a.mLayer_0x4 === me.mLayer_0x3b4);
     const spot = me.mPos.slice(0, 2).map((v) => Math.round(v / 16) * 16);
     const key = [spot, me.mLayer_0x3b4, near.filter((a) => FOES.test(a.mActorId)).map((a) => [a.mLife, ...a.mPos.slice(0, 2).map((v) => Math.round(v / 16))]), near.filter((a) => LOOT.test(a.mActorId)).length].join();
@@ -173,6 +190,20 @@ export class Bot {
       await this.do('.+X:4', '.:26'); await this.sync();
     }
     this.notes.push('cannot steer ' + 'grbp'[who]);
+    return false;
+  }
+  // Each Link on his own spot, green first: x,y,x,y,x,y,x,y. One on his way may shove
+  // another off, so look again until all four stand.
+  async posts(at) {
+    const off = (i) => Math.hypot(this.s.players[i].mPos[0] - at[2 * i], this.s.players[i].mPos[1] - at[2 * i + 1]) > 6;
+    for (let k = 0; k < 6; k++) {
+      await this.sync();
+      const away = [0, 1, 2, 3].filter(off);
+      if (!away.length) return true;
+      this.posting = true;
+      try { for (const i of away) if (await this.solo(i) !== false) await this.walk(at[2 * i], at[2 * i + 1]); } finally { this.posting = false; }
+    }
+    this.notes.push('they do not all stand');
     return false;
   }
   // Y, then wait until the others have come.
@@ -306,7 +337,11 @@ export class Bot {
         .map((a) => [Math.hypot(a.mPos[0] - px, a.mPos[1] - py), ...a.mPos]).filter(([d]) => d < range).sort((a, b) => a[0] - b[0])[0];
       if (!item) break;
       skip.add(item.slice(1, 3).join());
-      if (await this.walk(item[1], item[2])) got++;
+      try { if (await this.walk(item[1], item[2])) got++; } catch (e) {
+        if (!(e instanceof Loop)) throw e;
+        await this.do('.:400');  // the swords' power scene holds the Links still
+        this.seen = new Map();
+      }
     }
     this.notes.push(`visited ${got} pickups`);
   }
@@ -327,16 +362,88 @@ export class Bot {
     }
     this.notes.push('foes left');
   }
-  // Swing on the spot until no more of a kind come: in a row (C-stick right) the
+  // Swing on the spot until no more of a kind come, in a doorway or a row: in a row (C-stick right) the
   // four swords make a wall that a troop of soldiers runs into.
-  async swing(kind) {
-    for (let i = 0; i < 120; i++) {
+  async swing(kind, limit = 1500) {
+    for (let i = 0, quiet = 0; i < limit && quiet < 60; i++) {
       await this.do('.+B:3', '.:11');
       this.s = await this.game.look();
-      if (!this.s.players) return false;
-      if (!this.s.actors.some((a) => a.mActorId === kind && a.mLayer_0x4 === this.me.mLayer_0x3b4)) return true;
+      if (!this.me || this.me.mLife_0xbfc <= 0) return false;
+      const left = this.s.actors.filter((a) => a.mActorId === kind && a.mLayer_0x4 === this.me.mLayer_0x3b4);
+      if (!left.length) return true;
+      quiet = left.some((a) => this.s.players.some((p) => Math.hypot(a.mPos[0] - p.mPos[0], a.mPos[1] - p.mPos[1]) < 48)) ? 0 : quiet + 1;
     }
-    this.notes.push(kind + ' left');
+    this.notes.push(kind + ' left, but none comes');
+    return true;
+  }
+  // Beat one without a shield that swings something round (SLR3's ball): straight at
+  // it and stay there, inside the swing, where each cut also stops it for a moment.
+  // A wide foe (the big AMOS) hurts to touch: reach is how near to go.
+  async rush(kind, reach = 30, looks = 600) {
+    let last;
+    for (let k = 0; k < looks; k++) {
+      this.s = await this.game.look();
+      if (!this.me || this.me.mLife_0xbfc <= 0) { this.notes.push('Link is down'); return false; }
+      const far0 = (a) => Math.hypot(a.mPos[0] - this.me.mPos[0], a.mPos[1] - this.me.mPos[1]);
+      const foe = this.s.actors.filter((a) => a.mActorId === kind && (a.mLife < 10000 || kind === 'ESRY') && a.mLayer_0x4 === this.me.mLayer_0x3b4)
+        .sort((a, b) => far0(a) - far0(b))[0];  // ESRY: big Force Gems that hop away
+      if (!foe) { this.notes.push(`${kind} beaten after ${k} looks`); return last !== undefined; }
+      if (foe.mLife !== last) this.notes.push(`${kind} life ${last = foe.mLife}, look ${k}, own ${this.me.mLife_0xbfc}`);
+      const x = foe.mPos[0] - this.me.mPos[0], y = foe.mPos[1] - this.me.mPos[1], across = Math.abs(x) > Math.abs(y);
+      const d = across ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U'), off = across ? y : x, far = across ? Math.abs(x) : Math.abs(y);
+      const side = Math.abs(off) > 9 ? (across ? (y > 0 ? 'D' : 'U') : (x > 0 ? 'R' : 'L')) : '';
+      if (far < reach && !side) await this.do(d + ':1', d + '+B:3', d + ':5');
+      else await this.do((far > reach - 10 ? d : '') + side + ':3');
+    }
+    return false;
+  }
+  // Phantom Ganon: strike his ball back at him, over and over, until it knocks
+  // him to the ground; then cut him while he lies there. His actors share one
+  // name: setup value 0 is he, 1 his doubles, 10 the ball, 11 and 12 sparks.
+  async volley(hx = 768, hy = 320, looks = 6000) {
+    let last = [], seen = false, down = false;
+    for (let k = 0; k < looks; k++) {
+      this.s = await this.game.look();
+      if (this.s.globals[MSG]) { await this.say(); continue; }
+      const me = this.me;
+      if (!me || me.mLife_0xbfc <= 0) { this.notes.push(`Link is down after ${k} looks`); return false; }
+      const [px, py] = me.mPos, all = this.s.actors.filter((a) => a.mActorId === 'FGAN'), kind = (a) => a.mSpawnParam_0x90 & 15;
+      const boss = all.find((a) => kind(a) === 0);
+      if (!boss) { if (seen) { this.notes.push(`Ganon beaten after ${k} looks`); return true; } await this.do('.:5'); continue; }
+      seen = true;
+      const toward = (x, y) => Math.abs(x) > Math.abs(y) ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
+      if (boss.mPos[2] < 2) {
+        if (!down) this.notes.push(`Ganon down, look ${k}, own ${me.mLife_0xbfc}`);
+        down = true;
+        const x = boss.mPos[0] - px, y = boss.mPos[1] - py;
+        if (Math.abs(x) < 30 && Math.abs(y) < 34) await this.do(toward(x, y) + '+B:3', '.:5');
+        else await this.do((y > 12 ? 'D' : y < -12 ? 'U' : '') + (x > 12 ? 'R' : x < -12 ? 'L' : '') + ':3');
+        continue;
+      }
+      down = false;
+      const shots = all.filter((a) => kind(a) >= 10).map((a) => ({ x: a.mPos[0] - px, y: a.mPos[1] - py, at: a.mPos }));
+      for (const b of shots) {
+        const was = last.find((o) => Math.hypot(o[0] - b.at[0], o[1] - b.at[1]) < 40);
+        b.far = Math.hypot(b.x, b.y);
+        b.near = was ? Math.hypot(was[0] - px, was[1] - py) - b.far : 0;
+        // How far its line passes from Link, and to which side.
+        const vx = was ? b.at[0] - was[0] : 0, vy = was ? b.at[1] - was[1] : 0, v = Math.hypot(vx, vy) || 1, t = -(b.x * vx + b.y * vy) / v / v;
+        [b.v, b.mx, b.my] = [v / 2, b.x + vx * t, b.y + vy * t];
+      }
+      last = shots.map((b) => b.at);
+      const b = shots.filter((o) => o.near > 0).sort((p, q) => p.far - q.far)[0];
+      if (b && b.far > 30 + 7 * b.v && Math.hypot(b.mx, b.my) > 5) {
+        await this.do(((b.my > 3 ? 'D' : b.my < -3 ? 'U' : '') + (b.mx > 3 ? 'R' : b.mx < -3 ? 'L' : '')) + ':2');
+        continue;
+      }
+      if (b && b.far < 30 + 7 * b.v) { await this.do(toward(b.x, b.y) + '+B:3', '.:4'); continue; }
+      const bx = px - boss.mPos[0], by = py - boss.mPos[1];
+      // Near him he slashes instead of throwing.
+      if (!b && Math.hypot(bx, by) < 76) { await this.do((by < 0 && py > 140 ? 'U' : py < 336 ? 'D' : '') + (bx < 0 ? (px > 632 ? 'L' : 'R') : (px < 900 ? 'R' : 'L')) + ':3'); continue; }
+      const x = hx - px, y = hy - py;
+      if (!b && Math.hypot(x, y) > 12) await this.do((y > 6 ? 'D' : y < -6 ? 'U' : '') + (x > 6 ? 'R' : x < -6 ? 'L' : '') + ':3');
+      else await this.do('.:2');
+    }
     return false;
   }
   // Beat one with a shield (SLR4): circle round to its back, outside its reach, then
@@ -377,6 +484,191 @@ export class Bot {
     this.notes.push(`${kind} left`);
     return false;
   }
+  // Swim straight to x,y, on top or under water, with a stroke (A) as often as one counts.
+  // Holds until he can move; ends early if he leaves the water.
+  async swim(tx, ty) {
+    for (let k = 0, stroke = 9; k < 200; k++, stroke++) {
+      this.s = await this.game.look();
+      if (k && ![39, 74, 75].includes(this.me.mState_0x1240)) break;
+      const [px, py] = this.me.mPos, x = tx - px, y = ty - py;
+      if (Math.hypot(x, y) < 7) return true;
+      const way = (y > 4 ? 'D' : y < -4 ? 'U' : '') + (x > 4 ? 'R' : x < -4 ? 'L' : '');
+      if (stroke >= 8 && Math.hypot(x, y) > 24) { stroke = 0; await this.do(way + '+A:3', way + ':1'); } else await this.do(way + ':4');
+    }
+    this.notes.push(`swim ended at ${this.me.mPos.slice(0, 2).map(Math.round)}, state ${this.me.mState_0x1240}`);
+    return false;
+  }
+  // Shoot foes in the water round a small island with the charged slingshot of
+  // level 2, which fires ahead and to both sides: step to where one is in line,
+  // face it, charge. Knocked into the water, he swims straight back to x,y.
+  async snipe(kind, hx, hy, half = 20, limit = 120) {
+    [hx, hy, half] = [hx, hy, half].map(Number);
+    const tries = new Map(), toward = (x, y) => (y > 3 ? 'D' : y < -3 ? 'U' : '') + (x > 3 ? 'R' : x < -3 ? 'L' : '');
+    let left;
+    for (let k = 0; k < limit * 12; k++) {
+      this.s = await this.game.look();
+      if (this.s.globals[MSG]) { await this.say(); continue; }
+      const me = this.me;
+      if (!me || me.mLife_0xbfc <= 0) { this.notes.push('Link is down'); return false; }
+      const foes = this.s.actors.filter((a) => a.mActorId === kind);
+      if (foes.length !== left) this.notes.push(`${kind} x${left = foes.length}, look ${k}, own ${me.mLife_0xbfc}`);
+      if (!left) return true;
+      const [px, py] = me.mPos;
+      if (Math.abs(px - hx) > half + 3 || Math.abs(py - hy) > half + 3) { await this.do((toward(hx - px, hy - py) || '.') + ':4'); continue; }
+      // From where on the island is each in line, and which way does he face there?
+      const spots = [], steps = [px - hx, py - hy, ...Array.from({ length: half / 2 + 1 }, (_, i) => 4 * i - half)];
+      for (const sx of steps) for (const sy of steps) for (const a of foes) {
+        const gx = hx + sx, gy = hy + sy, x = a.mPos[0] - gx, y = a.mPos[1] - gy, off = Math.abs(Math.abs(x) - Math.abs(y));
+        if (Math.abs(sx) > half || Math.abs(sy) > half) continue;
+        if (Math.abs(x) < 9 || off < 11) spots.push({ gx, gy, way: y > 0 ? 'D' : 'U', id: a.mPos.join() });
+        else if (Math.abs(y) < 9) spots.push({ gx, gy, way: x > 0 ? 'R' : 'L', id: a.mPos.join() });
+      }
+      const cost = (o) => (tries.get(o.id) ?? 0) * 40 + Math.abs(o.gx - px) + Math.abs(o.gy - py);
+      const o = spots.sort((a, b) => cost(a) - cost(b))[0];
+      if (!o) { this.notes.push('none in line'); return false; }
+      if (Math.abs(o.gx - px) > 5 || Math.abs(o.gy - py) > 5) { await this.do(toward(o.gx - px, o.gy - py) + ':3'); continue; }
+      tries.set(o.id, (tries.get(o.id) ?? 0) + 1);
+      await this.do(o.way + ':2', '.+A:54', '.:6');
+    }
+    this.notes.push(`${left} ${kind} left`);
+    return false;
+  }
+  // Manhandla: a core with four claws round it. Only the Link of its colour can
+  // cut a claw, and a wrong cut brings them all back. He goes for his claw from
+  // outside and strikes when it is the only one near. A cut stops it for a moment.
+  async claws(kind, limit = 1500) {
+    const cut = new Set();
+    let was, still = 0, seen = false, who;
+    for (let k = 0; k < limit; k++) {
+      this.s = await this.game.look();
+      const all = this.s.actors.filter((a) => a.mActorId === kind), core = all.find((a) => !(a.mSpawnParam_0x90 & 15));
+      if (!core) { this.notes.push(`${kind} gone after ${k} looks`); return seen; }
+      seen = true;
+      if (cut.size === 4) { await this.do('.:10'); continue; }
+      const far = (i) => Math.hypot(this.s.players[i].mPos[0] - core.mPos[0], this.s.players[i].mPos[1] - core.mPos[1]);
+      const next = [0, 1, 2, 3].filter((i) => !cut.has(i)).sort((a, b) => far(a) - far(b))[0];
+      if (who === undefined || cut.has(who) || far(next) < 60 && far(who) > 100) who = next;
+      const me = this.s.players[who];
+      if (!me || me.mLife_0xbfc <= 0) { this.notes.push(`${'grbp'[who]} is down`); return false; }
+      if (this.who !== who || this.s.players[0].field_0x120c !== 4) { if (!await this.solo(who)) return false; was = null; continue; }
+      const claw = all.find((a) => (a.mSpawnParam_0x90 & 15) === who + 1);
+      if (!claw) { cut.add(who); was = null; continue; }
+      const n = this.s.n, [cx, cy] = claw.mPos, [px, py] = me.mPos;
+      const [vx, vy] = was && n > was[2] && n < was[2] + 30 ? [(cx - was[0]) / (n - was[2]), (cy - was[1]) / (n - was[2])] : [0, 0];
+      const swung = was?.[3];
+      still = was && Math.hypot(vx, vy) < 0.05 ? still + 1 : 0;
+      was = [cx, cy, n, swung && still < 3];
+      if (swung && still === 2) {
+        await this.do((py > core.mPos[1] + 10 ? 'D' : py < core.mPos[1] - 10 ? 'U' : '') + (px > core.mPos[0] ? 'R' : 'L') + ':34');
+        this.s = await this.game.look();
+        if (this.s.actors.some((a) => a.mActorId === 'OKTM')) { this.notes.push(`wrong claw, look ${k}`); cut.clear(); }
+        else { cut.add(who); this.notes.push(`${'grbp'[who]} cut his claw, look ${k}, own ${me.mLife_0xbfc}`); }
+        was = null; still = 0; continue;
+      }
+      const ox = cx - core.mPos[0], oy = cy - core.mPos[1], o = Math.hypot(ox, oy) || 1;
+      const ax = cx + vx * 8, ay = cy + vy * 8, x = ax - px, y = ay - py, across = Math.abs(x) > Math.abs(y);
+      const others = all.filter((a) => a !== claw && a !== core && !cut.has((a.mSpawnParam_0x90 & 15) - 1)).map((a) => Math.hypot(a.mPos[0] - px, a.mPos[1] - py));
+      const reach = Math.max(Math.abs(x), Math.abs(y));
+      const live = all.filter((a) => a === core || !cut.has((a.mSpawnParam_0x90 & 15) - 1));
+      if (reach < 34 && Math.min(Math.abs(x), Math.abs(y)) < 11 && Math.min(99, ...others) > reach + 12) {
+        await this.do((across ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U')) + '+B:3', '.:6'); was[3] = true; continue;
+      }
+      if (live.some((a) => Math.max(Math.abs(a.mPos[0] - px), Math.abs(a.mPos[1] - py)) < (a === core ? 48 : 24))) {
+        const dx = px - core.mPos[0], dy = py - core.mPos[1];
+        await this.do(((dy > 8 ? 'D' : dy < -8 ? 'U' : '') + (dx > 8 ? 'R' : dx < -8 ? 'L' : '') || 'D') + ':3'); continue;
+      }
+      const gx = ax + ox / o * 30 - px, gy = ay + oy / o * 30 - py;
+      await this.do(((gy > 3 ? 'D' : gy < -3 ? 'U' : '') + (gx > 3 ? 'R' : gx < -3 ? 'L' : '') || '.') + ':3');
+    }
+    this.notes.push('claws left');
+    return false;
+  }
+  // Swim about under water for the gems on the sea bed. A dive lasts five seconds
+  // (B ends it; left to run out, he must rest for 1.5) and hides him from a giant bomb, which goes off `fuse`
+  // frames after it lands, or `first` frames from now if it lies there already.
+  async dive(first = 520, fuse = 600, limit = 3000) {
+    let blast, left, under = -999, was;
+    const missed = new Map();
+    for (let k = 0; k < limit; k++) {
+      this.s = await this.game.look();
+      const me = this.me, n = this.s.n;
+      if (!me || me.mLife_0xbfc <= 0) { this.notes.push(`Link is down at ${n}, blast due ${blast}, dived ${under}`); return false; }
+      const bomb = this.s.actors.find((a) => a.mActorId === 'BBMB' && a.mPos[2] <= 0);
+      if (bomb && !blast) blast = n + (k ? fuse : first);
+      if (!bomb && blast) { this.notes.push(`blast by ${n}, due ${blast}`); blast = 0; }
+      const swims = me.mState_0x1240 === 74;
+      if (!swims) under = -999;
+      if (swims && under < 0) { await this.do('.+B:4', '.:8'); under = n; continue; }
+      if (swims && (n - under > 250 || blast && blast - n < 100 && blast - n > 50 && under + 280 < blast + 80)) { await this.do('.+B:4', '.:12', '.+B:4', '.:8'); under = n + 16; continue; }
+      const [px, py] = me.mPos, id = (a) => a.mPos.map(Math.round).join(), far = (a) => Math.hypot(a.mPos[0] - px, a.mPos[1] - py) + (missed.get(id(a)) ?? 0) * 60;
+      const gems = this.s.actors.filter((a) => a.mActorId === 'RUPY' && a.mLayer_0x4 === me.mLayer_0x3b4 && (missed.get(id(a)) ?? 0) < 4).sort((a, b) => far(a) - far(b));
+      if (gems.length !== left) this.notes.push(`${left = gems.length} gems, look ${k}, own ${me.mLife_0xbfc}`);
+      if (!left) { if (!bomb) return true; await this.do('.:4'); continue; }
+      // Swimming, he drifts on: aim with where that takes him.
+      const x = gems[0].mPos[0] - px, y = gems[0].mPos[1] - py, [vx, vy] = was && n > was[2] ? [(px - was[0]) / (n - was[2]), (py - was[1]) / (n - was[2])] : [0, 0];
+      const ax = x - vx * 14, ay = y - vy * 14;
+      was = [px, py, n];
+      if (Math.abs(x) < 5 && Math.abs(y) < 5) { missed.set(id(gems[0]), (missed.get(id(gems[0])) ?? 0) + 1); await this.do('.:10'); }
+      else await this.do(((ay > 3 ? 'D' : ay < -3 ? 'U' : '') + (ax > 3 ? 'R' : ax < -3 ? 'L' : '') || '.') + ':3');
+    }
+    return false;
+  }
+  // The pink Octoroks all fire at once, every 400 frames, each up, down, left or
+  // right towards Link. Fight in between. Just before a volley, step to where
+  // shots can come from one side only, and hold the shield that way.
+  async sortie(kind, limit = 4000) {
+    let left, fired = -400, up = false;
+    for (let k = 0; k < limit; k++) {
+      this.s = await this.game.look();
+      const me = this.me;
+      if (!me || me.mLife_0xbfc <= 0) { this.notes.push('Link is down'); return false; }
+      const foes = this.s.actors.filter((a) => a.mActorId === kind), rocks = this.s.actors.filter((a) => a.mActorId === 'OKTM');
+      if (foes.length !== left) this.notes.push(`${kind} x${left = foes.length}, look ${k}, own ${me.mLife_0xbfc}`);
+      if (!left) return true;
+      const [px, py] = me.mPos, since = this.s.n - fired;
+      if (rocks.length && since > 200) fired = this.s.n;
+      const way = (x, y) => Math.abs(x) > Math.abs(y) ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
+      if (since > 340 && since < 440 || rocks.length && since > 200 || since < 70 || rocks.some((a) => Math.hypot(a.mPos[0] - px, a.mPos[1] - py) < 90)) {
+        const from = (gx, gy) => foes.map((a) => [a.mPos[0] - gx, a.mPos[1] - gy]).filter(([x, y]) => Math.min(Math.abs(x), Math.abs(y)) < 14).map(([x, y]) => way(x, y));
+        const spots = [];
+        for (let dx = -40; dx <= 40; dx += 4) for (let dy = -40; dy <= 40; dy += 4) {
+          const ways = from(px + dx, py + dy), sides = new Set(ways);
+          spots.push({ dx, dy, face: ways[0], cost: (sides.size > 1 ? 1000 * sides.size : 0) + (sides.size ? 30 : 0) + Math.abs(dx) + Math.abs(dy) });
+        }
+        const o = spots.sort((a, b) => a.cost - b.cost)[0];
+        if (since < 385 && since > 200 && (Math.abs(o.dx) > 4 || Math.abs(o.dy) > 4)) await this.do((o.dy > 3 ? 'D' : o.dy < -3 ? 'U' : '') + (o.dx > 3 ? 'R' : o.dx < -3 ? 'L' : '') + ':3');
+        else { const f = from(px, py)[0]; if (!up && f) await this.do(f + ':1'); up = true; await this.do('.:3'); }
+        continue;
+      }
+      up = false;
+      const [x, y] = foes.map((a) => [a.mPos[0] - px, a.mPos[1] - py]).sort((m, n) => Math.hypot(...m) - Math.hypot(...n))[0];
+      if (Math.max(Math.abs(x), Math.abs(y)) < 34 && Math.min(Math.abs(x), Math.abs(y)) < 18) await this.do(way(x, y) + '+B:3', '.:5');
+      else if (Math.hypot(x, y) > 90) { if (!await this.walk(px + x, py + y, 1)) await this.do('.:2'); }
+      else await this.do((y > 9 ? 'D' : y < -9 ? 'U' : '') + (x > 9 ? 'R' : x < -9 ? 'L' : '') + ':4');
+    }
+    this.notes.push(`${left} ${kind} left`);
+    return false;
+  }
+  // Against the clock: straight from corner to corner (x,y,x,y,...) without
+  // stopping, cutting only what is in the way.
+  async race(...at) {
+    const all = at.map(Number);
+    for (let i = 0; i < all.length; i += 2) {
+      for (let k = 0, stuck = 0; ; k++) {
+        this.s = await this.game.look();
+        const [px, py] = this.me.mPos, x = all[i] - px, y = all[i + 1] - py;
+        if (Math.max(Math.abs(x), Math.abs(y)) < 5) break;
+        if (k > 200 || stuck > 6) { this.notes.push(`stuck at ${[px, py].map(Math.round)} for ${all[i]},${all[i + 1]}`); return false; }
+        const way = (y > 3 ? 'D' : y < -3 ? 'U' : '') + (x > 3 ? 'R' : x < -3 ? 'L' : '');
+        await this.do(way + ':' + Math.max(1, Math.min(6, Math.floor(Math.max(Math.abs(x), Math.abs(y)) / 1.5))));
+        this.s = await this.game.look();
+        if (Math.hypot(this.me.mPos[0] - px, this.me.mPos[1] - py) > 1) { stuck = 0; continue; }
+        stuck++;
+        await this.do((Math.abs(x) > Math.abs(y) ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U')) + '+B:3', '.:9');
+      }
+    }
+    return true;
+  }
   // Straight along the longer way to x,y, cutting the bushes in between.
   async cut(tx, ty) {
     let best = Infinity, stuck = 0;
@@ -393,6 +685,18 @@ export class Bot {
       await this.do(d + ':2', '.+B:3', '.:12', d + ':' + Math.min(12, Math.ceil(far / 1.5)));
     }
     this.notes.push(`cannot cut through to ${tx},${ty}`);
+    return false;
+  }
+  // In shelter: wait until a bomb of that kind has landed and gone off.
+  async blast(kind, looks = 500) {
+    for (let k = 0, seen = false; k < looks; k++) {
+      this.s = await this.game.look();
+      const here = this.s.actors.some((a) => a.mActorId === kind);
+      if (seen && !here) { await this.do('.:40'); return true; }
+      seen ||= here;
+      await this.do('.:4');
+    }
+    this.notes.push(`${kind} never went off`);
     return false;
   }
   // The last few steps, to the unit: `walk` stops within 5, too far off to aim.
@@ -446,13 +750,20 @@ export class Bot {
   // colour is hurt only by the Link of that colour, which the state does not tell:
   // when one's swings do nothing, the next one tries.
   async chase(kind, looks = 1500) {
-    let last, tries = 0;
+    let last, tries = 0, gone = 0;
     for (let k = 0; k < looks; k++) {
       this.s = await this.game.look();
       if (this.s.globals[MSG]) { await this.say(); continue; }
       const me = this.me, [px, py] = me.mPos, here = this.s.actors.filter((a) => a.mLayer_0x4 === me.mLayer_0x3b4);
       if (me.mLife_0xbfc <= 0) { this.notes.push('Link is down'); return false; }
       const foe = here.find((a) => a.mActorId === kind);
+      // Off through a Moon Gate: he will be back. Wait beside it.
+      if (!foe && gone++ < 300 && this.s.actors.some((a) => a.mActorId === kind)) {
+        const gate = here.find((a) => a.mActorId === 'CIRC') || here.find((a) => a.mActorId === 'WARP');
+        if (gate && Math.abs(Math.hypot(gate.mPos[0] - px, gate.mPos[1] - py) - 36) > 8) { await this.sync(); await this.walk(gate.mPos[0] + 36, gate.mPos[1], 2); }
+        await this.do('L:1', '.:5'); continue;
+      }
+      if (foe) gone = 0;
       if (!foe && this.who) await this.together();
       if (!foe) { this.notes.push(`${kind} ${last === undefined ? 'is not here' : 'beaten after ' + k + ' looks'}`); return last !== undefined; }
       if (foe.mLife !== last) { this.notes.push(`${kind} life ${last = foe.mLife}, look ${k}, ${'grbp'[this.who]}`); tries = 0; }
@@ -537,7 +848,9 @@ export class Bot {
       const solid = (x, y) => m.rows[y]?.[x] !== '.' || edge(x, y) || traps.some(([fx, fy]) => Math.abs(fx - x) < 5 && Math.abs(fy - y) < 5) || blocks.some(([bx, by]) => (x === bx || x === bx + 1) && (y === by || y === by + 1)) ;
       // Plants stand still and hurt to touch.
       const plants = this.s.actors.filter((a) => a.mActorId === 'MOZO' && a.mLayer_0x4 === this.me.mLayer_0x3b4).map((a) => a.mPos);
-      const thorny = (x, y) => plants.some(([ax, ay]) => Math.hypot(m.x + x * CELL + 4 - ax, m.y + y * CELL + 4 - ay) < 22);
+      // Taking up posts, keep off the Links who already stand on theirs.
+      const mates = this.posting ? this.s.players.filter((_, i) => i !== this.who).map((p) => cell(...p.mPos)) : [];
+      const thorny = (x, y) => mates.some(([mx, my]) => Math.abs(mx - x) < 2 && Math.abs(my - y) < 3) || plants.some(([ax, ay]) => Math.hypot(m.x + x * CELL + 4 - ax, m.y + y * CELL + 4 - ay) < 22);
       const hot = (x, y) => fires.some(([fx, fy]) => Math.hypot(fx - x, fy - y) < 8);
       // Link is about two cells wide: his cell and the one on either side.
       // Only where that finds no way, any gap he is in the middle of.

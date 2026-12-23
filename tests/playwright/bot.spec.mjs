@@ -28,8 +28,21 @@ test('until skips what is already done, and a route ends when the stage is won',
   const bot = new Bot({ move: async () => {}, state: async () => s, look: async () => s }), went = [];
   bot.s = s;
   bot.walk = async (x) => { went.push(x); if (x === 3) { s.players = null; s.globals['gGameRoot_8053AAF8->field_0x4c'] = 6; return false; } return true; };
-  await bot.play('until:GOL2 @1,0 done @2,0 @3,0 @4,0');
-  expect(went).toEqual([2, 3]);
+  await bot.play('until:GOL2 @1,0 done until:!DOOR @1,0 done until:!GOL2 @5,0 done @2,0 @3,0 @4,0');
+  expect(went).toEqual([5, 2, 3]);
+});
+
+test('posts sends back a Link who was shoved off his spot', async () => {
+  const s = { players: [0, 1, 2, 3].map(() => ({ mPos: [0, 0, 0] })), globals: {}, actors: [] };
+  const bot = new Bot({ move: async () => {}, state: async () => s, look: async () => s }), went = [];
+  bot.s = s;
+  bot.solo = async (who) => { bot.who = who; return true; };
+  bot.walk = async (x, y) => {
+    s.players[bot.who].mPos = [x, y, 0]; went.push(bot.who);
+    if (went.length === 4) s.players[1].mPos = [9, 9, 0];   // purple shoves red
+  };
+  expect(await bot.run('posts:20,0,40,0,20,40,40,40')).toBe(true);
+  expect(went).toEqual([0, 1, 2, 3, 1]);
 });
 
 test('chase tries each Link until one hurts a coloured Shadow Link', async () => {

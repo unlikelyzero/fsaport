@@ -49,7 +49,7 @@ python3 tools/serve.py --port 8811 --dir build/web          # then open it and d
 game page and scan the code. Each phone is a controller with a live view of its
 own Link. Players 2 to 4 join when the next stage starts. Phones use a port of
 their own (8900, `--phones-port`), which serves the phone page and never the
-disc image. docs/PHONE_GBA.md has the design.
+disc image. docs/PHONE_GBA.md has the design, and how to use https.
 `--logs DIR` collects the page's log: each page load posts its lines (and
 device / WebGPU telemetry) to `/log`, written to `DIR/<time>-<id>.log`, with
 `DIR/latest.log` pointing at the newest.

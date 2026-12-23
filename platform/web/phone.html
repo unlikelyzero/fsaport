@@ -102,7 +102,7 @@ const fingers = new Map();       // pointerId -> { pad: bool, bits }
 function connect() {
   const code = location.hash.slice(1).toUpperCase();
   if (!code) { say.textContent = 'Scan the code on the game\'s screen to join.'; return; }
-  const here = ws = new WebSocket(`ws://${location.host}/join?${encodeURIComponent(code)}.${me}`);
+  const here = ws = new WebSocket(`${location.origin.replace('http', 'ws')}/join?${encodeURIComponent(code)}.${me}`);
   here.onmessage = async (e) => {
     if (typeof e.data === 'string') {
       const { player } = JSON.parse(e.data);
