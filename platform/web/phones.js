@@ -4,7 +4,9 @@
 // A phone sends its ten keys as a GBA reports them. It is one more device on the
 // co-op list (fsa_coop.js), which says whose Link it moves. Each phone is sent its
 // player's part of the picture (fsa_phone_view), or the player's own screen in a
-// house or cave, a new one when it has shown the last.
+// house or cave, a new one when it has shown the last. A phone that is not in the
+// room asks for the whole screen instead: as video with sound (WebRTC), and as
+// pictures without sound for as long as that has no connection.
 (function () {
   'use strict';
   const KEY = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
@@ -18,7 +20,7 @@
   const canvas = document.getElementById('canvas');
   // n: the relay's number for the phone. here: connected now. plugged: still on the
   // co-op list. player: whose Link it moves, -1 before the game runs.
-  const seats = [0, 1, 2, 3].map((n) => ({ n, here: false, plugged: false, player: -1, told: -1, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false }));
+  const seats = [0, 1, 2, 3].map((n) => ({ n, here: false, plugged: false, player: -1, told: -1, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false, whole: false, pc: null }));
   let ws = null, url = '', warn = '', panel = null, last = 0;
 
   // A GBA has no stick: the pad walks. L with a direction makes a formation, L alone
@@ -57,18 +59,31 @@
 
   function onText(text) {
     if (text[0] === '{') { ({ url, warn = '' } = JSON.parse(text)); button.hidden = false; draw(); return; }
-    const m = /^([0-3]) (join|leave|k(?: (\d{1,6}))?|p|i (\d{1,4})(?: (\d{1,9}))?)$/.exec(text);
+    const answer = /^([0-3]) (\{.*)$/.exec(text);
+    if (answer) { onAnswer(seats[+answer[1]], answer[2]); return; }
+    const refused = /^refused (\d{4})$/.exec(text);
+    if (refused) { window.fsaOtel?.phoneRefused(+refused[1]); return; }
+    const trouble = /^([0-3]) e (.{1,600})$/.exec(text);
+    if (trouble) { window.fsaOtel?.phoneError(+trouble[1], trouble[2]); return; }
+    const m = /^([0-3]) (join|leave(?: \w{1,8})?|whole [01]|k(?: (\d{1,6}))?|p|i (\d{1,4})(?: (\d{1,9}))?)$/.exec(text);
     if (!m) return;
     const seat = seats[+m[1]];
     if (m[2] === 'join') {
       clearTimeout(seat.away);
-      Object.assign(seat, { here: true, plugged: true, told: -1, keys: 0, since: {}, ready: true, sent: 0, press: null });
+      hangUp(seat);
+      if (seat.lost) { window.fsaOtel?.phoneBack(seat.n, performance.now() - seat.lost); seat.lost = 0; } else if (!seat.here) window.fsaOtel?.phoneJoined(seat.n);
+      Object.assign(seat, { here: true, whole: false, plugged: true, told: -1, keys: 0, since: {}, ready: true, sent: 0, press: null });
       apply(seat); draw();
-    } else if (m[2] === 'leave') {
+    } else if (m[2].startsWith('leave')) {
+      hangUp(seat);
+      if (seat.here) { window.fsaOtel?.phoneLost(seat.n, m[2].slice(6) || 'cut'); seat.lost = performance.now(); }
       Object.assign(seat, { here: false, keys: 0, since: {}, ready: false });
       apply(seat);             // let go of everything now, give the Link up if it stays away
       seat.away = setTimeout(() => { seat.plugged = false; apply(seat); draw(); }, AWAY);
       draw();
+    } else if (m[2][0] === 'w') {
+      seat.whole = m[2] === 'whole 1';
+      if (!seat.whole) hangUp(seat);
     } else if (m[2][0] === 'k') {
       seat.ready = true;
       if (window.fsaOtel && seat.sent && seat.player >= 0) {
@@ -79,7 +94,7 @@
     } else if (m[4]) {
       const keys = +m[4] & 1023;
       // Telemetry follows one press at a time, by the phone's own number for it.
-      if (window.fsaOtel && m[5] && !seat.press && keys & ~seat.keys && Module.calledRun) {
+      if (window.fsaOtel && m[5] && !seat.press && !live(seat) && keys & ~seat.keys && Module.calledRun) {
         seat.press = { n: +m[5], arrived: performance.now(), reads: Module._fsa_harness_reads(), taken: 0, sent: 0 };
       }
       setKeys(seat, keys);
@@ -101,9 +116,9 @@
   }
 
   function sendView(seat) {
-    if (!seat.ready || seat.busy || !Module.calledRun || !canvas.width) return;
+    if (!seat.ready || seat.busy) return;
     const room = window.fsaCoopViews?.room(seat.player);
-    const p = Module._fsa_phone_view(Math.max(seat.player, 0)) >> 2, [, x, y, w, h] = room ? [0, 0, 0, 1000, 1000] : HEAP32.subarray(p, p + 5);
+    const p = Module._fsa_phone_view(Math.max(seat.player, 0)) >> 2, [, x, y, w, h] = room || seat.whole ? [0, 0, 0, 1000, 1000] : HEAP32.subarray(p, p + 5);
     const from = room || canvas, W = from.width / 1000, H = from.height / 1000;
     const c = seat.canvas || (seat.canvas = Object.assign(document.createElement('canvas'), { width: VIEW_W, height: VIEW_H }));
     const g = c.getContext('2d');
@@ -123,6 +138,55 @@
       if (press) { press.sent = seat.sent; ws.send(`${seat.n} {"seen":${press.n}}`); }
       ws.send(new Blob([new Uint8Array([seat.n]), blob]));
     }, 'image/jpeg', 0.7);
+  }
+
+  //---- the whole screen, as video with sound ------------------------------
+  const live = (seat) => seat.pc?.connectionState === 'connected';
+  let sound = null;            // the game's sound as a stream, for every phone
+
+  function hangUp(seat) {
+    seat.pc?.close();
+    seat.pc = seat.video = null;
+  }
+
+  async function call(seat) {
+    const pc = seat.pc = new RTCPeerConnection();       // no servers: the phone reaches this computer or it does not
+    seat.video = document.createElement('canvas');
+    paintVideo(seat);
+    // Two streams, or the browser holds the picture back to match the sound.
+    const [track] = seat.video.captureStream().getVideoTracks();
+    track.contentHint = 'motion';
+    pc.addTrack(track, new MediaStream());
+    const audio = Module.fsaAudio;
+    audio?.create();
+    if (audio?.ctx) {
+      if (!sound) audio.out.connect(sound = audio.ctx.createMediaStreamDestination());
+      pc.addTrack(sound.stream.getAudioTracks()[0], new MediaStream());
+    }
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && seat.pc === pc) hangUp(seat); };   // the next frame calls again
+    // All addresses in one message, so there is nothing to put in order.
+    const gathered = new Promise((done) => { pc.onicecandidate = (e) => { if (!e.candidate) done(); }; });
+    try {
+      await pc.setLocalDescription();
+      await gathered;
+      if (seat.pc === pc && ws?.readyState === 1) ws.send(`${seat.n} ${JSON.stringify({ offer: pc.localDescription.sdp })}`);
+    } catch (e) { if (seat.pc === pc) { console.warn('[phones] no video:', e); window.fsaOtel?.phoneError(seat.n, 'no video: ' + e); } }
+  }
+
+  async function onAnswer(seat, text) {
+    try {
+      const { answer } = JSON.parse(text);
+      if (seat.pc?.signalingState === 'have-local-offer') await seat.pc.setRemoteDescription({ type: 'answer', sdp: answer });
+    } catch (e) { console.warn('[phones] a phone\'s answer does not work:', e); window.fsaOtel?.phoneError(seat.n, 'its video answer does not work: ' + e); }
+  }
+
+  // A player in a house or cave gets that, like the phones in the room.
+  function paintVideo(seat) {
+    const room = window.fsaCoopViews?.room(seat.player), c = seat.video, W = room ? 720 : 640;
+    if (c.width !== W || c.height !== 480) { c.width = W; c.height = 480; }
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = !room;
+    g.drawImage(room || canvas, 0, 0, W, 480);
   }
 
   //---- the panel ----------------------------------------------------------
@@ -205,7 +269,7 @@
     ws = new WebSocket(location.origin.replace('http', 'ws') + '/phones');
     ws.onmessage = (e) => { if (typeof e.data === 'string') onText(e.data); };
     ws.onclose = (e) => {
-      for (const s of seats) if (s.here) onText(s.n + ' leave');
+      for (const s of seats) if (s.here) onText(s.n + ' leave relay');
       if (e.code !== 4001) setTimeout(connect, 2000);   // 4001: another tab has the phones now
     };
   }
@@ -231,8 +295,13 @@
     afterFrame(() => {
       const now = performance.now();
       if (now - last < FRAME) return;
+      if (!Module.calledRun || !canvas.width) return;
       last = now;
-      for (const s of seats) if (s.here) sendView(s);
+      for (const s of seats) {
+        if (!s.here) continue;
+        if (s.pc) paintVideo(s); else if (s.whole) call(s);
+        if (!live(s)) sendView(s);
+      }
     });
     setInterval(() => { if (ws.readyState === 1) ws.send('p'); }, 2000);
   }).catch(() => {});

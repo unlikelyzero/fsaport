@@ -20,6 +20,11 @@ OSThreadQueue g_retraceQueue;
 
 u32 platform_retrace_count() { return g_retraceCount; }
 
+#ifdef FSA_OTEL_CPP
+static OSThread* g_frameThread = nullptr;
+OSThread* platform_frame_thread() { return g_inFrame ? g_frameThread : nullptr; }
+#endif
+
 u32 g_framesBegun = 0, g_framesDrawn = 0;
 double g_frameStart = 0, g_frameMsSum = 0, g_endMsSum = 0, g_beginMsSum = 0;
 double g_beginMs = 0;
@@ -69,6 +74,9 @@ void platform_frame_begin() {
   double tb = emscripten_get_now();
   aurora_update();
   g_inFrame = aurora_begin_frame();
+#ifdef FSA_OTEL_CPP
+  g_frameThread = OSGetCurrentThread();
+#endif
   g_frameStart = emscripten_get_now();
   g_beginMs = g_frameStart - tb;
   g_beginMsSum += g_beginMs;

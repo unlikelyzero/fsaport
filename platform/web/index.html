@@ -423,6 +423,7 @@
       return;
     }
     lastLine = line; repeats = 0;
+    window.fsaOtel?.line(line);
     remoteQueue(line, /error|abort|exception/i.test(line));
     logBody.textContent += line + '\n';
     if (logBody.textContent.length > 200000) logBody.textContent = logBody.textContent.slice(-100000);

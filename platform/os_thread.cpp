@@ -142,7 +142,24 @@ void reschedule() {
 // The current thread can no longer run (blocked, suspended, exited).
 u32 g_blocks = 0;  // times a thread blocked (platform_poll_point's lockstep count)
 
+#ifdef FSA_OTEL_CPP
+// A wait of 5 ms or more by the thread that is drawing a frame, as a span.
+struct FrameWait {
+  bool on = g_current->thread == platform_frame_thread();
+  int id = g_current->id;
+  double from = on ? emscripten_get_now() : 0;
+  ~FrameWait() {
+    double to = on ? emscripten_get_now() : 0;
+    if (to - from >= 5)
+      fsa_otel_wait(from, to, id);
+  }
+};
+#endif
+
 void block_current() {
+#ifdef FSA_OTEL_CPP
+  FrameWait wait;
+#endif
   g_blocks++;
   while (!runnable(g_current)) {
     platform_service_interrupts();

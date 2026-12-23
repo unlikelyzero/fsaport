@@ -1,8 +1,9 @@
 // The page's telemetry (docs/OBSERVABILITY.md): only from serve.py --otel, and what it
-// sends. Needs a build with `ninja otel`, but no disc: the game's part is
-// played here, except in the last test, which is skipped without one.
+// sends. Needs a build with `make telemetry`, but no disc: the game's part is
+// played here, except in two tests, which are skipped without one.
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 
 let server, base, port, sent;
 test.beforeAll(async ({ baseURL }) => {
@@ -15,14 +16,27 @@ test.beforeAll(async ({ baseURL }) => {
 });
 test.afterAll(() => server.kill());
 
-// A collector that only this test sees: nothing reaches a real one.
-test.beforeEach(async ({ context }) => {
+// A collector that only this test sees: nothing reaches a real one. Not context.route(),
+// which misses what a page sends as it closes. Each test has its own path, so that such
+// late words do not count for the next.
+const collector = createServer(async (q, r) => {
+  const [, test, , what] = q.url.split('/');
+  let body = '';
+  for await (const part of q) body += part;
+  if (q.method === 'POST' && +test === tests) sent[what].push(JSON.parse(body));
+  r.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' }).end('{}');
+});
+let tests = 0;
+test.beforeAll(() => new Promise((done) => collector.listen(0, '127.0.0.1', done)));
+test.afterAll(() => { collector.closeAllConnections(); collector.close(); });
+test.beforeEach(async ({ context }, { title }) => {
   sent = { metrics: [], traces: [], logs: [] };
-  await context.route('http://127.0.0.1:4318/**', (r) => {
-    const what = new URL(r.request().url()).pathname.split('/').pop();
-    if (r.request().method() === 'POST') sent[what].push(JSON.parse(r.request().postDataBuffer()));
-    return r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, json: {} });
-  });
+  tests++;
+  if (title.includes('arrives in Grafana')) return;
+  await context.addInitScript((to) => {
+    const { fetch } = window;
+    window.fetch = (url, how) => fetch(typeof url === 'string' ? url.replace('http://127.0.0.1:4318', to) : url, how);
+  }, `http://127.0.0.1:${collector.address().port}/${tests}`);
 });
 const attrs = (list) => Object.fromEntries(list.map((a) => [a.key, Object.values(a.value)[0]]));
 const spans = () => sent.traces.flatMap((t) => t.resourceSpans).flatMap((r) => r.scopeSpans).flatMap((s) => s.spans);
@@ -54,7 +68,7 @@ test('frames and disc reads become histograms by stage, slow ones spans, errors 
     await wait(50);
   });
   await flush(page);
-  await expect.poll(() => [sent.metrics.length > 0, spans().length, sent.logs.length]).toEqual([true, 4, 1]);
+  await expect.poll(() => [sent.metrics.length > 0, spans().length, problems().length]).toEqual([true, 4, 1]);
 
   expect(attrs(sent.metrics[0].resourceMetrics[0].resource.attributes)).toMatchObject({ 'service.name': 'fsaport', 'service.version': expect.stringMatching(/^[0-9a-f]{32}$/) });
   const game = values('fsa.frame.game.duration').map((p) => [attrs(p.attributes)['fsa.stage'], p.count, p.sum]);
@@ -65,8 +79,82 @@ test('frames and disc reads become histograms by stage, slow ones spans, errors 
   expect(spans().map((s) => s.name).sort()).toEqual(['disc.read', 'frame.slow', 'startup', 'startup.wasm']);
   expect(of('startup.wasm')).toMatchObject({ traceId: of('startup').traceId, parentSpanId: of('startup').spanId });
   expect(attrs(of('frame.slow').attributes)).toMatchObject({ 'fsa.stage': '2-1', 'fsa.draws': 800 });
-  const [record] = sent.logs[0].resourceLogs[0].scopeLogs[0].logRecords;
-  expect(attrs(record.attributes)).toMatchObject({ 'exception.type': 'TypeError', 'exception.message': 'boom', 'exception.stacktrace': expect.stringContaining('at ') });
+  expect(problems()[0]).toMatchObject({ 'exception.type': 'TypeError', 'exception.message': 'boom', 'exception.stacktrace': expect.stringContaining('at ') });
+});
+
+const logs = () => sent.logs.flatMap((l) => l.resourceLogs).flatMap((r) => r.scopeLogs).flatMap((s) => s.logRecords)
+  .map((l) => ({ name: l.eventName, text: l.body.stringValue, level: l.severityText, ...attrs(l.attributes) }));
+const problems = () => logs().filter((l) => l.level !== 'INFO'), activity = () => logs().filter((l) => l.level === 'INFO').map((l) => [l.name, l.text]);
+
+test('the game\'s own errors are sent, without its data, and the rest of the log is not', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    for (const line of ['[aurora info] gx: all is well', '[disc] reading My Disc.iso on demand', '[page error] boom',
+      '[aurora error] aurora::card: Failed to open file: gc4sword',       // only says that there is no save yet
+      '[aurora error] card: Failed to create file: save.gci',
+      '[aurora error] gx:   hex dump (pos 3-9): 61 02 00[10] 03 ff 7a',
+      '[aurora error] gx:   hex dump around draw cmd (pos 13-19): 61 02 00[10] 03 ff 7a',
+      '[aurora fatal] gpu: Failed to create device: Error', 'PANIC a.cpp:12: no heap']) fsaLog(line);
+  });
+  await flush(page);
+  await expect.poll(() => problems().length).toBe(5);
+  expect(problems().every((l) => l.name === 'game.error' && l.level === 'ERROR' && l['fsa.stage'] === 'menu')).toBe(true);
+  const text = problems().map((l) => l.text);
+  expect(text[0]).toBe('[aurora error] card: Failed to create file: save.gci');
+  expect(text[1]).toMatch(/hex dump \(pos 3-9\): \[7 bytes #[0-9a-f]{8}\]$/);
+  expect(text[2].split(': ').pop()).toBe(text[1].split(': ').pop());   // the same bytes, the same fingerprint
+  expect(await page.locator('#log').textContent()).toContain('61 02 00[10] 03 ff 7a');
+  // Playwright drives this browser, so the dashboard can leave its games out.
+  expect(attrs(sent.logs[0].resourceLogs[0].resource.attributes)).toMatchObject({ 'deployment.environment.name': 'test' });
+  await page.evaluate(() => { for (let i = 0; i < 200; i++) fsaLog('[aurora error] number ' + i); });
+  await flush(page);
+  await expect.poll(() => problems().length).toBeGreaterThan(5);
+  expect(problems().length).toBeLessThanOrEqual(60);       // 30 a minute, and a minute may turn
+});
+
+test('a phone that fails or drops out is reported, without its code or its id', async ({ page, browser }) => {
+  await open(page);
+  await page.locator('#phones').click();
+  const { hash } = new URL(await page.locator('#phonespanel a').textContent());
+  const phone = await (await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true })).newPage();
+  await phone.goto(`http://127.0.0.1:${port + 50}/${hash}`);
+  await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
+  const id = await phone.evaluate(() => {
+    setTimeout(() => { throw new Error(`cannot reach /join?${location.hash.slice(1)}.${me}`); });
+    return me;
+  });
+  await expect(page.locator('#phones')).toHaveText('Phones 1');
+  await phone.waitForTimeout(300);
+  await phone.reload();
+  await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
+  await phone.waitForTimeout(300);
+  await flush(page);
+  await phone.context().close();
+  await expect.poll(() => logs().map((l) => l.name).filter((n) => n.startsWith('phone.'))).toEqual(['phone.joined', 'phone.error', 'phone.lost', 'phone.back']);
+  const [, error, lost, back] = logs().filter((l) => l.name.startsWith('phone.'));
+  expect(error.text).toContain('Phone 1: Error: cannot reach /join?….…');
+  expect(lost).toMatchObject({ level: 'WARN', 'fsa.why': '1001', 'fsa.phone': expect.anything() });
+  expect(back.text).toMatch(/^Phone 1 back after \d+\.\d s$/);
+  expect(JSON.stringify(sent)).not.toContain(hash.slice(1));
+  expect(JSON.stringify(sent)).not.toContain(id);
+});
+
+test('what happens in a game is logged, in order', async ({ page }) => {
+  await open(page);
+  await page.evaluate(async () => {
+    fsaOtel.disc({ size: 5 << 20, read: async () => new Uint8Array(1) });
+    fsaLog('[fsaport] starting the game');
+    fsaLog('[coop] gamepad is P2 (Red)');
+    for (const [stage, level, players] of [[-1, 0, 1], [0, 1, 1], [0, 1, 2], [0, 1, 2], [-1, 0, 2]]) Module.fsaFrame(1, 1, 1, 1, stage, level, players);
+  });
+  await flush(page);
+  await expect.poll(() => activity().map(([name]) => name)).toEqual(['page.state', 'game.disc', 'game.start', 'game.players',
+    'game.stage', 'game.players', 'game.stage', 'page.state']);
+  const text = activity().map(([, t]) => t);
+  expect(text[1]).toBe('Disc opened, 5 MB');
+  expect(text[4]).toMatch(/^Now in 0-1, after \d+\.\d s in menu$/);
+  expect(text[5]).toBe('2 players now, 1 before');
+  expect(text.at(-1)).toBe('The page is closed, after 5 frames');
 });
 
 test('a flood of slow frames is cut short, and says so', async ({ page }) => {
@@ -88,7 +176,7 @@ async function draw(page) {
     Module._fsa_harness_reads = () => reads;
     Module._fsa_phone_view = () => { HEAP32.set([0, 0, 0, 1000, 1000], 1024); return 4096; };
     Module.fsaCoopOn = true;
-    window.fsaCoop = { phone: () => 1, state: () => ({ devices: [{ id: 'phone0', slot: 1 }] }) };
+    window.fsaCoop = { phone: () => 1, state: () => ({ devices: [0, 1, 2, 3].map((n) => ({ id: 'phone' + n, slot: 1 })) }) };
     const canvas = document.getElementById('canvas');
     canvas.width = 640; canvas.height = 480;
     const device = await (await navigator.gpu.requestAdapter()).requestDevice(), context = canvas.getContext('webgpu');
@@ -168,4 +256,133 @@ test('what recording costs in the game', async ({ page }) => {
   expect(took.on.length).toBeGreaterThan(10);
   expect(took.off.length).toBeGreaterThan(10);
   console.log(`ms a frame: ${middle(took.off)} not recorded, ${middle(took.on)} recorded`);
+});
+
+// The whole way: the real game at normal speed with a phone in it, into the Grafana that
+// `make grafana` runs. It stays there, to look at like any other game.
+test('a real game arrives in Grafana', async ({ page, browser }) => {
+  test.skip(!process.env.FSA_ISO, 'needs a disc');
+  const grafana = 'http://127.0.0.1:3000/api/';
+  test.skip(!await fetch(grafana + 'health').then((r) => r.ok, () => false), 'needs `make grafana`');
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  await open(page);
+  await page.locator('#phones').click();
+  const { hash } = new URL(await page.locator('#phonespanel a').textContent());
+  const phone = await (await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true })).newPage();
+  await phone.goto(`http://127.0.0.1:${port + 50}/${hash}`);
+  await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
+  await page.goto(`${base}?iso=local.iso&nosave=1&stage=0-1`);
+  await page.waitForFunction(() => window.fsaOtel && Module.fsaFrame);
+  await page.evaluate(() => {
+    const frame = Module.fsaFrame;
+    window.frames_ = 0;
+    Module.fsaFrame = (...a) => { frames_++; return frame(...a); };
+  });
+  await page.waitForFunction(() => Module.calledRun && HEAP32[Module._fsa_phone_view(0) >> 2] === 1, null, { timeout: 60_000 });
+  await expect(phone.locator('#say')).toBeEmpty();
+  for (let i = 0; i < 20; i++) {
+    await phone.locator('#pad').click({ position: { x: 5 + (i % 2) * 90, y: 60 } });
+    await page.keyboard.press(i % 2 ? 'KeyA' : 'KeyD', { delay: 700 });
+    await page.waitForTimeout(300);
+  }
+  const [run, frames] = await page.evaluate(() => [diag.run, frames_]);
+  await page.goto('about:blank');                      // leaving sends the rest
+  await phone.context().close();
+  console.log(`game ${run}: ${frames} frames`);
+  expect(errors).toEqual([]);
+  expect(frames).toBeGreaterThan(600);
+
+  const ask = async (path) => (await fetch(grafana + 'datasources/proxy/uid/' + path)).json();
+  const sum = async (metric, also = '') => {
+    const q = `sum(last_over_time(${metric}{service_instance_id="${run}",${also}}[10m]))`;
+    return Number((await ask('prometheus/api/v1/query?query=' + encodeURIComponent(q))).data.result[0]?.value[1] ?? 0);
+  };
+  const wait = { timeout: 30_000 };
+  // Every frame, give or take those drawn before the count began and after it was read.
+  await expect.poll(async () => Math.abs(await sum('fsa_frame_game_duration_seconds_count') - frames), wait).toBeLessThan(60);
+  for (const m of ['fsa_gpu_frame_duration_seconds_count', 'fsa_disc_read_size_bytes_total', 'fsa_phone_picture_delay_seconds_count',
+    'fsa_phone_press_delay_seconds_count', 'fsa_jspi_suspends_total', 'fsa_wasm_memory_size_bytes']) {
+    await expect.poll(() => sum(m), { ...wait, message: m }).toBeGreaterThan(0);
+  }
+  await expect.poll(() => sum('fsa_frame_interval_seconds_count', 'fsa_stage="0-1",deployment_environment_name="test"'), wait).toBeGreaterThan(600);
+  const loki = `loki/loki/api/v1/query_range?limit=200&start=${Date.now() - 600_000}000000&query=` + encodeURIComponent(`{service_name="fsaport"} | service_instance_id="${run}"`);
+  const told = async () => (await ask(loki)).data.result.flatMap((r) => r.values.map(([at, text]) => ({ at, text }))).sort((a, b) => (a.at < b.at ? -1 : 1)).map((l) => l.text);
+  await expect.poll(async () => (await told()).join('\n'), wait).toMatch(/page is open[^]*Disc opened[^]*starting the game[^]*Now in 0-1[^]*page is closed/);
+  if (process.env.LOG) console.log((await told()).join('\n'));
+  for (const name of ['startup', 'phone.press']) {
+    const q = encodeURIComponent(`{resource.service.instance.id="${run}" && name="${name}"}`);
+    await expect.poll(async () => (await ask('tempo/api/search?q=' + q)).traces?.length ?? 0, { ...wait, message: name }).toBeGreaterThan(0);
+  }
+});
+
+// The rest of what is measured: what a short game does not bring about by itself. The phone,
+// the refusals and the crash are real; the lines of the game's log are written here.
+test('every other kind of signal arrives in Grafana', async ({ page, browser }) => {
+  const grafana = 'http://127.0.0.1:3000/api/';
+  test.skip(!await fetch(grafana + 'health').then((r) => r.ok, () => false), 'needs `make grafana`');
+  await open(page);
+  await page.locator('#phones').click();
+  const { hash } = new URL(await page.locator('#phonespanel a').textContent());
+  const phone = await (await browser.newContext()).newPage(), stranger = await (await browser.newContext()).newPage();
+  await stranger.goto(`http://127.0.0.1:${port + 50}/#WRONG1`);
+  await phone.goto(`http://127.0.0.1:${port + 50}/${hash}`);
+  await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
+  await phone.evaluate(() => { setTimeout(() => { throw new Error('planned'); }); });
+  await phone.waitForTimeout(300);
+  await phone.reload();
+  await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
+  await page.locator('#file').setInputFiles({ name: 'not-a-disc.iso', mimeType: 'application/octet-stream', buffer: Buffer.alloc(4096) });
+  await expect(page.locator('#discerr')).toBeVisible();
+  const run = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (const line of ['[aurora error] planned', '[gba] port 0: GBA plugged in (local peer)']) fsaLog(line);
+    const disc = { size: 1, read: async () => { await wait(150); return new Uint8Array(1); } };
+    fsaOtel.disc(disc); await disc.read(0, 1);
+    Module.fsaFrame(1, 1, 1, 1, 0, 1, 1); await wait(80); Module.fsaFrame(1, 1, 1, 1, 0, 1, 1);
+    Module.fsaSpan('thread.wait', Date.now() - 10, 10, 'a'.repeat(32), 'b'.repeat(16), 1);
+    Module.fsaAudio.underruns = 3;
+    setTimeout(() => { throw new Error('planned'); });
+    await wait(300);
+    for (let i = 0; i < 100; i++) fsaLog('[aurora error] planned ' + i);    // more than are kept
+    return diag.run;
+  });
+  await page.goto('about:blank');
+  await phone.context().close(); await stranger.context().close();
+  console.log('signals of ' + run);
+
+  const ask = async (path, q) => (await fetch(`${grafana}datasources/proxy/uid/${path}${encodeURIComponent(q)}`)).json();
+  const wait = { timeout: 30_000 }, start = `${Date.now() - 600_000}000000`;
+  await expect.poll(async () => (await ask(`loki/loki/api/v1/query_range?limit=500&start=${start}&query=`,
+    `{service_name="fsaport"} | service_instance_id="${run}"`)).data.result.map((r) => r.stream.fsa_event), wait)
+    .toEqual(expect.arrayContaining(['exception', 'game.error', 'game.disc', 'game.gba', 'game.stage', 'page.state',
+      'phone.joined', 'phone.refused', 'phone.error', 'phone.lost', 'phone.back']));
+  for (const name of ['startup.wasm', 'frame.slow', 'disc.read', 'thread.wait']) {
+    await expect.poll(async () => (await ask('tempo/api/search?q=', `{resource.service.instance.id="${run}" && name="${name}"}`)).traces?.length ?? 0,
+      { ...wait, message: name }).toBeGreaterThan(0);
+  }
+  for (const [name, least] of [['fsa_audio_underruns_total', 3], ['fsa_telemetry_dropped_total', 70]]) {
+    await expect.poll(async () => Number((await ask('prometheus/api/v1/query?query=', `last_over_time(${name}{service_instance_id="${run}"}[10m])`))
+      .data.result[0]?.value[1] ?? 0), { ...wait, message: name }).toBeGreaterThanOrEqual(least);
+  }
+});
+
+test('a wait in the game becomes a span with the ids it got there', async ({ page }) => {
+  await open(page);
+  const has = await page.evaluate(() => typeof Module._fsa_otel_test === 'function');
+  test.skip(!has, 'a build with -DFSA_OTEL_CPP=ON only');
+  const us = await page.evaluate(() => {
+    Module._fsa_otel_test(1);
+    const n = 5000, t = performance.now();
+    Module._fsa_otel_test(n);
+    return (performance.now() - t) * 1000 / n;
+  });
+  console.log(`${us.toFixed(1)} us a span`);
+  await flush(page);
+  await expect.poll(() => spans().filter((s) => s.name === 'thread.wait').length).toBeGreaterThan(0);
+  const s = spans().find((x) => x.name === 'thread.wait');
+  expect(s.traceId).toMatch(/^[0-9a-f]{32}$/);
+  expect(Number(BigInt(s.endTimeUnixNano) - BigInt(s.startTimeUnixNano)) / 1e6).toBeCloseTo(10, 1);
+  expect(Math.abs(Number(BigInt(s.startTimeUnixNano) / 1000000n) - Date.now())).toBeLessThan(60_000);
 });

@@ -9,6 +9,11 @@
 
 # This machine's own settings for make
 /local.mk
+
+# The player's disc: the link that `make disc` makes, or an image left here
+*.iso
+*.gcm
+
 __pycache__/
 node_modules/
 

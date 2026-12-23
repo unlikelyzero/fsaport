@@ -20,7 +20,7 @@ each POST to /diag is "<run>\t<name>\n" then JSON lines, appended to
 DIR/<run>/<name>.jsonl.
 
 With --otel every game played from this server is recorded: the page gets
-fsa_otel.js (make otel), which sends OpenTelemetry data to a
+fsa_otel.js (make telemetry), which sends OpenTelemetry data to a
 collector on this machine, port 4318 (docs/OBSERVABILITY.md, tools/grafana).
 
 With --phones, phones on the same network can join as controllers: the page
@@ -209,7 +209,7 @@ if a.logs:
 os.chdir(a.dir)
 if a.otel:
     if not os.path.exists('fsa_otel.js'):
-        ap.error(f'--otel needs fsa_otel.js in {a.dir}: make otel BUILD={a.dir}')
+        ap.error(f'--otel needs fsa_otel.js in {a.dir}: make telemetry BUILD={a.dir}')
     Handler.otel = True
     try:
         socket.create_connection(('127.0.0.1', 4318), 1).close()

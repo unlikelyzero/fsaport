@@ -30,6 +30,10 @@ void platform_dvd_init();
 void platform_retrace();                    // one VI retrace "interrupt"
 void platform_frame_begin();                // JFWDisplay::beginRender
 void platform_frame_end();                  // JFWDisplay::endFrame
+#ifdef FSA_OTEL_CPP
+OSThread* platform_frame_thread();          // the thread drawing a frame now, or null
+extern "C" void fsa_otel_wait(double from, double to, int thread);  // otel/spans.cpp
+#endif
 u32 platform_retrace_count();               // VI retraces so far (no poll point)
 
 // harness.cpp: the behaviour harness (docs/HARNESS.md). In lockstep mode time

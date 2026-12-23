@@ -12,17 +12,24 @@ add a target when a new command is worth keeping.
 
 | Command | Does |
 |---|---|
-| `make build` | builds the game into `build/web` |
+| `make disc ISO=/path/to/disc.iso` | once, by the disc's owner: links it as `disc.iso`, which the other targets then use |
+| `make all` | builds everything (game, telemetry, test tools) and starts nothing |
+| `make game`, `make telemetry` | one of them, into `build/web` |
 | `make serve` | builds, then serves it on port 8790 |
 | `make record` | the same, with every game recorded in Grafana (needs Docker and npm) |
+| `make record-cpp` | the same with the C++ trial build, in `build/otel-cpp` |
 | `make grafana`, `make grafana-stop` | Grafana alone; stopping keeps the recordings |
 | `make test` | the tests that need no disc; run it before saying a change works |
 | `make test-fast`, `test-legit`, `test-parts` | the tests that play the game; need a disc. `T="name"` runs one |
+| `make test-record` | plays the real game into Grafana and checks that it arrived; needs a disc and Docker |
 | `make symbol AT=0x3cb690` | the source line of an offset in a crash's stack |
 | `make compile` | compiles every unit without linking |
 
-Settings: `ISO=/path/to/disc.iso`, `PORT=8790`, `PHONES=1`, `BUILD=build/web`. They
-can also stand in `local.mk`, which git ignores: the place for a disc's path.
+Running a target again is safe: it builds only what changed, and leaves a Grafana that
+is up alone.
+
+Settings: `PORT=8790`, `PHONES=1`, `BUILD=build/web`, and `ISO=/other.iso` to use
+another disc once. They can also stand in `local.mk`, which git ignores.
 
 ## Rules
 
@@ -31,13 +38,14 @@ can also stand in `local.mk`, which git ignores: the place for a disc's path.
   image yourself; the person who owns it runs what needs one.
 - **`build/` is not all disposable.** Recordings, routes and notes that git does not
   have live there, and `make clean` deletes all of it. To rebuild from nothing,
-  use another folder: `make build BUILD=build/fresh`.
+  use another folder: `make all BUILD=build/fresh`.
 - **Others may be using `build/web`.** Look for a running `tools/serve.py` or
   `live.mjs` before you rebuild it, and use another `BUILD` if there is one.
 - **The bot's routes replay frame for frame.** Never change what an existing word in
   `tests/playwright/bot.mjs` does: add a new one, or every route recorded with it breaks.
 - **Telemetry stays on this machine** and off unless the server has `--otel`. Never
-  record disc bytes or file names, the phones' join code, or a phone's stored id.
+  record the phones' join code or a phone's stored id, and the game's bytes only as a
+  fingerprint (`mask` in `platform/otel/otel.js`): recordings end up in screenshots.
 - **Host code must not allocate from the game's heaps**: put a `HostAllocScope`
   (`platform/platform.h`) around C++ library calls made on a game thread.
 

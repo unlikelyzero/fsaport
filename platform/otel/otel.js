@@ -8,7 +8,7 @@
 import { ROOT_CONTEXT, SeverityNumber, trace } from '@opentelemetry/api';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
-import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { BatchSpanProcessor, RandomIdGenerator, TracerProvider } from '@opentelemetry/sdk-trace';
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -16,10 +16,10 @@ import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 
 const TO = 'http://127.0.0.1:4318/v1/';
 const SLOW_FRAME = 50, SLOW_READ = 100;          // ms: longer ones get a span
-const SPANS_A_MINUTE = 60;                       // of slow frames and reads, and presses; more are only counted
+const SPANS_A_MINUTE = 60, LOGS_A_MINUTE = 30, EVENTS_A_MINUTE = 120;   // slow frames and reads, presses; problems; activity. More are only counted
 const GPU_EVERY = 30;                            // frames between two GPU timings
-const FRAME = [.001, .002, .004, .006, .008, .012, .016, .017, .018, .02, .025, .034, .05, .1, .25, 1];
-const WAIT = [.0005, .001, .002, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5];
+const FRAME = [.0001, .0002, .0003, .0005, .0007, .001, .002, .004, .006, .008, .012, .016, .017, .018, .02, .025, .034, .05, .1, .25, 1];
+const WAIT = [.0001, .0002, .0003, .0005, .001, .002, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5];
 
 //---- the kit ----------------------------------------------------------------
 async function build() {                         // which build a stack belongs to (docs/PORTING.md)
@@ -30,11 +30,16 @@ const resource = resourceFromAttributes({
   'service.name': 'fsaport',
   'service.instance.id': diag.run,               // one per page load, named by its time (index.html)
   'service.version': build(),
+  'deployment.environment.name': navigator.webdriver ? 'test' : 'play',   // Playwright, or a person
   'fsa.fast': new URLSearchParams(location.search).get('fast') === '1',
 });
 const meters = new MeterProvider({ resource, readers: [
   new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter({ url: TO + 'metrics' }), exportIntervalMillis: 10000 })] });
-const tracers = new TracerProvider({ resource, spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: TO + 'traces' }) })] });
+// A span from the game (spans.cpp) keeps the ids it got there.
+const random = new RandomIdGenerator();
+let given = null;
+const idGenerator = { generateTraceId: () => given?.trace || random.generateTraceId(), generateSpanId: () => given?.span || random.generateSpanId() };
+const tracers = new TracerProvider({ resource, idGenerator, spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: TO + 'traces' }) })] });
 const loggers = new LoggerProvider({ resource, processors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ url: TO + 'logs' }) })] });
 const meter = meters.getMeter('fsaport'), tracer = tracers.getTracer('fsaport'), logger = loggers.getLogger('fsaport');
 const flush = () => Promise.allSettled([meters.forceFlush(), tracers.forceFlush(), loggers.forceFlush()]);
@@ -45,9 +50,10 @@ const interval = histogram('fsa.frame.interval', FRAME), game = histogram('fsa.f
 const begin = histogram('fsa.frame.begin.duration', FRAME), end = histogram('fsa.frame.end.duration', FRAME);
 const gpu = histogram('fsa.gpu.frame.duration', FRAME);
 const reads = histogram('fsa.disc.read.duration', WAIT), picture = histogram('fsa.phone.picture.delay', WAIT), pressed = histogram('fsa.phone.press.delay', WAIT);
-const read = meter.createCounter('fsa.disc.read.size', { unit: 'By' }), dropped = meter.createCounter('fsa.telemetry.dropped', { unit: '{span}' });
+const read = meter.createCounter('fsa.disc.read.size', { unit: 'By' }), dropped = meter.createCounter('fsa.telemetry.dropped', { unit: '{record}' });
 const draws = meter.createGauge('fsa.frame.draws', { unit: '{draw}' });
 meter.createObservableCounter('fsa.jspi.suspends', { unit: '{suspend}' }).addCallback((r) => r.observe(Module.fsaSched?.suspends || 0));
+meter.createObservableCounter('fsa.audio.underruns', { unit: '{gap}' }).addCallback((r) => r.observe(Module.fsaAudio?.underruns || 0));
 meter.createObservableGauge('fsa.wasm.memory.size', { unit: 'By' }).addCallback((r) => { if (window.HEAPU8) r.observe(HEAPU8.byteLength); });
 dropped.add(0);
 // Where the game is: on every frame and everything measured since.
@@ -60,14 +66,17 @@ function span(name, from, to, attributes, parent) {
   if (to !== undefined) s.end(at(to));
   return s;
 }
-let minute = -1, left = 0;
-function room() {
-  const now = Math.floor(performance.now() / 60000);
-  if (now !== minute) { minute = now; left = SPANS_A_MINUTE; }
-  if (left) { left--; return true; }
-  dropped.add(1);
-  return false;
+function limit(aMinute) {
+  let minute = -1, left = 0;
+  return () => {
+    const now = Math.floor(performance.now() / 60000);
+    if (now !== minute) { minute = now; left = aMinute; }
+    if (left) { left--; return true; }
+    dropped.add(1);
+    return false;
+  };
 }
+const room = limit(SPANS_A_MINUTE), logRoom = limit(LOGS_A_MINUTE), eventRoom = limit(EVENTS_A_MINUTE);
 const startup = span('startup', 0);              // ends with the first frame
 new PerformanceObserver((list) => {
   for (const e of list.getEntries()) {
@@ -78,11 +87,40 @@ new PerformanceObserver((list) => {
   }
 }).observe({ type: 'measure', buffered: true });
 
-//---- errors -----------------------------------------------------------------
+//---- logs: what goes wrong, and what happens ------------------------------------
+// Four or more bytes written in hex can be the game's own data: they become their
+// number and a fingerprint, the same for the same bytes. The page's log has them whole.
+const mask = (text) => text.replace(/(?<![0-9a-z])(?:[ ,]*\[?(?:0x)?[0-9a-f]{2}\]?(?![0-9a-z])){4,}/gi, (hex) => {
+  const bytes = hex.match(/[0-9a-f]{2}(?![0-9a-z])/gi);
+  let h = 0x811c9dc5;                            // FNV-1a
+  for (const b of bytes) h = Math.imul(h ^ parseInt(b, 16), 0x01000193) >>> 0;
+  return ` [${bytes.length} bytes #${h.toString(16).padStart(8, '0')}]`;
+});
+function problem(eventName, severityText, text, attributes = {}) {
+  if (!(severityText === 'INFO' ? eventRoom : logRoom)()) return;
+  logger.emit({ severityNumber: SeverityNumber[severityText], severityText, eventName, body: mask(text).slice(0, 1000),
+    attributes: { ...where, 'fsa.event': eventName, ...attributes } });     // the name again: Loki does not keep eventName
+}
+const event = (name, text, attributes) => problem(name, 'INFO', text, attributes);
+// The lines of the page's log that are sent; the first that fits counts. A list, because
+// the rest is long and has the disc's name in it. Crashes come by themselves.
+const LINES = [
+  [/^\[aurora error\] aurora::card: Failed to open file/, 'game.save', 'INFO'],   // no save yet
+  [/^(\[aurora (error|fatal)\]|\[page\] game code|PANIC |FATAL: |\[save\] .*failed)/, 'game.error', 'ERROR'],
+  [/^\[disc\] refused/, 'game.disc', 'WARN'],
+  [/^\[fsaport\] starting the game/, 'game.start', 'INFO'],
+  [/^\[stage\] /, 'game.stage', 'INFO'],
+  [/^\[save\] /, 'game.save', 'INFO'],
+  [/^\[coop\] /, 'game.players', 'INFO'],            // players and their controllers
+  [/^\[gba\] .*plugged/, 'game.gba', 'INFO'],
+  [/^\[page\] (frozen|resumed)/, 'page.state', 'INFO'],
+];
+const PHONE_LOST = { 1001: 'its page was closed or hidden', silent: 'nothing heard from it for 8 seconds', cut: 'the connection broke', relay: 'the game page lost the server' };
 function crash(error) {
+  if (!logRoom()) return;
   const e = error instanceof Error ? error : { name: typeof error, message: String(error), stack: '' };
   logger.emit({ severityNumber: SeverityNumber.ERROR, severityText: 'ERROR', eventName: 'exception', body: `${e.name}: ${e.message}`,
-    attributes: { 'exception.type': e.name, 'exception.message': e.message, 'exception.stacktrace': e.stack || '', ...where } });
+    attributes: { 'exception.type': e.name, 'exception.message': e.message, 'exception.stacktrace': e.stack || '', ...where, 'fsa.event': 'exception' } });
   flush();
 }
 addEventListener('error', (e) => crash(e.error || e.message));
@@ -103,6 +141,7 @@ if (window.GPUAdapter) {
     resolved = got.createBuffer({ size: 16 * MAX, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
     readable = got.createBuffer({ size: 16 * MAX, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     sample = null;
+    event('page.gpu', `Drawing on ${this.info?.vendor || 'an unknown GPU'} ${this.info?.architecture || ''}`.trim());
     return device = got;
   });
   wrap(GPUCommandEncoder.prototype, 'beginRenderPass', (pass) => function (d) {
@@ -137,12 +176,28 @@ if (window.GPUAdapter) {
   });
 }
 
+// The FSA_OTEL_CPP trial build only (spans.cpp). start: ms since 1970.
+Module.fsaSpan = (name, start, ms, traceId, spanId, thread) => {
+  if (!room()) return;
+  const from = start - performance.timeOrigin;
+  given = { trace: traceId, span: spanId };
+  try { span(name, from, from + ms, { ...where, 'fsa.thread': thread }); } finally { given = null; }
+};
+
 //---- what the game and the page report -----------------------------------------
-let last = 0, frames = 0;
+let last = 0, frames = 0, since = performance.now();
 // platform/vi.cpp, at the end of each frame drawn. stage is -1 outside the stages.
 Module.fsaFrame = (gameMs, beginMs, endMs, drawCalls, stage, level, players) => {
   const now = performance.now(), name = stage < 0 ? 'menu' : `${stage}-${level}`;
-  if (where['fsa.stage'] !== name || where['fsa.players'] !== players) where = { 'fsa.stage': name, 'fsa.players': players };
+  if (where['fsa.stage'] !== name || where['fsa.players'] !== players) {
+    const from = where, stay = (now - since) / 1000;
+    where = { 'fsa.stage': name, 'fsa.players': players };
+    if (from['fsa.stage'] !== name) {
+      event('game.stage', `Now in ${name}, after ${stay.toFixed(1)} s in ${from['fsa.stage']}`, { 'fsa.from': from['fsa.stage'], 'fsa.seconds': stay });
+      since = now;
+    }
+    if (from['fsa.players'] !== players) event('game.players', `${players} player${players > 1 ? 's' : ''} now, ${from['fsa.players']} before`);
+  }
   game.record(gameMs / 1000, where); begin.record(beginMs / 1000, where); end.record(endMs / 1000, where);
   draws.record(drawCalls, where);
   if (last) {
@@ -158,13 +213,39 @@ Module.fsaFrame = (gameMs, beginMs, endMs, drawCalls, stage, level, players) => 
 };
 // A hidden tab draws nothing: that is not a slow frame. The kit sends waiting spans
 // and logs by itself when the page is hidden, but not metrics.
-document.addEventListener('visibilitychange', () => { last = 0; if (document.hidden) flush(); });
-addEventListener('pagehide', flush);
+document.addEventListener('visibilitychange', () => {
+  last = 0;
+  event('page.state', document.hidden ? 'The page is hidden' : 'The page is back');
+  if (document.hidden) flush();
+});
+addEventListener('pagehide', () => { event('page.state', `The page is closed, after ${frames} frames`); flush(); });
+// The game writes its memory card without a word: look at the files' time.
+let card = 0;
+setInterval(() => {
+  if (!Module.calledRun || !window.FS) return;
+  let newest = 0;
+  const walk = (path) => {
+    const { mode, mtime } = FS.stat(path);
+    if (FS.isDir(mode)) FS.readdir(path).filter((n) => n[0] !== '.').forEach((n) => walk(`${path}/${n}`));
+    else newest = Math.max(newest, +mtime);
+  };
+  try { walk('/save'); } catch { return; }             // no card yet
+  if (card && newest > card) event('game.save', 'The game wrote to its memory card');
+  card = newest || 1;
+}, 2000);
 
 window.fsaOtel = {
   crash,
+  line(text) { const l = LINES.find(([is]) => is.test(text)); if (l) problem(l[1], l[2], text); },     // index.html, log()
+  // phones.js. n: the phone's number, from 0.
+  phoneError(n, text) { problem('phone.error', 'ERROR', `Phone ${n + 1}: ${text}`, { 'fsa.phone': n + 1 }); },
+  phoneLost(n, why) { problem('phone.lost', 'WARN', `Phone ${n + 1} lost: ${PHONE_LOST[why] || 'closed, code ' + why}`, { 'fsa.phone': n + 1, 'fsa.why': why }); },
+  phoneJoined(n) { event('phone.joined', `Phone ${n + 1} joined`, { 'fsa.phone': n + 1 }); },
+  phoneRefused(code) { problem('phone.refused', 'WARN', `A phone was refused: ${code === 4003 ? 'wrong or old code' : 'four are in already'}`); },
+  phoneBack(n, ms) { problem('phone.back', 'INFO', `Phone ${n + 1} back after ${(ms / 1000).toFixed(1)} s`, { 'fsa.phone': n + 1, 'fsa.away_ms': Math.round(ms) }); },
   // Times the disc's reads (index.html, startWith).
   disc(disc) {
+    event('game.disc', `Disc opened, ${Math.round((disc.size || 0) / 1048576)} MB`);
     const inner = disc.read.bind(disc);
     disc.read = async (offset, length) => {
       const t = performance.now(), got = await inner(offset, length), now = performance.now();
@@ -189,4 +270,5 @@ window.fsaOtel = {
     root.end(at(now));
   },
 };
+event('page.state', 'The page is open', { 'user_agent.original': navigator.userAgent });
 fsaLog('[otel] on, to ' + TO);

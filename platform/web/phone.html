@@ -34,6 +34,11 @@
   }
   #lcd { position: absolute; left: calc(50% - var(--w) / 2); top: calc(50% - var(--w) / 3); width: var(--w); height: calc(var(--w) * 2 / 3); background: #0c0d11; }
   #view { display: block; width: 100%; height: 100%; }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0c0d11; }
+  #whole {
+    position: absolute; top: 6px; right: 5px; width: calc(var(--side) - 10px); height: 30px; padding: 0;
+    border: 0; border-radius: 9em; background: var(--edge); color: var(--ink); font: inherit; font-size: 11px;
+  }
   #say { position: absolute; inset: 0; display: grid; place-content: center; padding: 8%; text-align: center; background: rgba(12, 13, 17, .86); }
   #say:empty { display: none; }
   #who { position: absolute; left: 0; top: 6px; width: var(--side); text-align: center; font-size: 11px; }
@@ -65,7 +70,8 @@
     }
     #lcd { top: 0; }
     #pad, #face { top: auto; bottom: calc(52px + (100cqh - var(--w) * 2 / 3 - 52px - var(--c)) / 2); }
-    #who { left: 50%; top: auto; bottom: 20px; width: auto; translate: -50% 0; }
+    #whole { top: auto; bottom: 10px; right: calc(50% - 70px); width: 140px; }
+    #who { left: 50%; top: auto; bottom: 43px; width: auto; translate: -50% 0; }
     #SELECT { left: 14px; }
     #START { right: 14px; }
   }
@@ -73,7 +79,9 @@
 </head>
 <body>
 <div id="gba">
-  <div id="lcd"><canvas id="view" width="480" height="320"></canvas><div id="say" role="status">Connecting…</div></div>
+  <div id="lcd"><canvas id="view" width="480" height="320"></canvas><video id="video" muted playsinline hidden></video><div id="say" role="status">Connecting…</div></div>
+  <button id="whole" type="button">Whole screen + sound</button>
+  <audio id="sound"></audio>
   <div id="pad"><i></i><i></i><b data-d="64">▲</b><b data-d="128">▼</b><b data-d="32">◀</b><b data-d="16">▶</b></div>
   <!-- Hold L and press the pad for a formation. -->
   <div id="face">
@@ -96,7 +104,25 @@ const NAMES = ['Green', 'Red', 'Blue', 'Purple'];
 let me = Math.random().toString(36).slice(2, 14);
 try { me = localStorage.getItem('fsa.phone') || me; localStorage.setItem('fsa.phone', me); } catch { /* private mode */ }
 
+let whole = false;               // the whole screen with sound, for a player who cannot see the game's own
+try { whole = localStorage.getItem('fsa.whole') === '1'; } catch { /* private mode */ }
+
 let ws, sent = -1;
+// What goes wrong on this page goes to the game page, which may record it (tools/serve.py
+// --otel): the first five, without the code that lets a phone in or which phone this is.
+let troubles = 0;
+const untold = [];
+function trouble(e) {
+  if (troubles++ >= 5) return;
+  let text = `${e} ${e?.stack || ''}`;
+  const code = location.hash.slice(1);
+  for (const secret of [code, code.toUpperCase(), me]) if (secret) text = text.replaceAll(secret, '…');
+  untold.push('e ' + text.replace(/\s+/g, ' ').slice(0, 500));
+  tellTroubles();
+}
+function tellTroubles() { while (untold.length && ws?.readyState === 1) ws.send(untold.shift()); }
+addEventListener('error', (e) => trouble(e.error || e.message));
+addEventListener('unhandledrejection', (e) => trouble(e.reason));
 let presses = 0, seen = 0;       // the game page asks how long a press took to show: {"seen": its number}
 const pressedAt = new Map();
 const fingers = new Map();       // pointerId -> { pad: bool, bits }
@@ -107,28 +133,31 @@ function connect() {
   const here = ws = new WebSocket(`${location.origin.replace('http', 'ws')}/join?${encodeURIComponent(code)}.${me}`);
   here.onmessage = async (e) => {
     if (typeof e.data === 'string') {
-      const { player, seen: n } = JSON.parse(e.data);
+      const { player, seen: n, offer, at } = JSON.parse(e.data);
+      if (offer) { answer(here, offer).catch(trouble); return; }   // no video: pictures go on
       if (n) { seen = n; return; }                    // the next picture shows that press
       if (player === undefined) {                     // the relay: we are in
+        gameAt = at;
         document.body.className = $('who').textContent = '';
         say.textContent = 'Waiting for the game…';
-        sent = -1; send();
+        sent = -1; send(); askWhole(); tellTroubles();
         return;
       }
       document.body.className = 'p' + player;
       $('who').textContent = `Player ${player + 1} · ${NAMES[player]} Link`;
+      if (whole) askWhole();                          // this game page may be a new one
       return;
     }
     try {
       const img = await createImageBitmap(e.data);
       $('view').getContext('2d').drawImage(img, 0, 0);
       img.close(); say.textContent = '';
-    } catch { /* a broken picture: ask for the next */ }
+    } catch (e) { trouble(e); /* a broken picture: ask for the next */ }
     if (here.readyState === 1) here.send(pressedAt.has(seen) ? 'k ' + Math.round(performance.now() - pressedAt.get(seen)) : 'k');
     seen = 0;
   };
   here.onclose = (e) => {
-    fingers.clear(); show(0);
+    fingers.clear(); show(0); hangUp();
     const why = {
       4001: 'This Link moved to another page.',
       4003: 'That code is out of date. Scan the new one on the game\'s screen.',
@@ -138,6 +167,47 @@ function connect() {
     if (!why) setTimeout(connect, 1000);
   };
 }
+//---- the whole screen, as video with sound --------------------------------
+let pc = null, gameAt = '';      // the game computer's address, as this phone reached it
+const video = $('video'), sound = $('sound');
+function hangUp() { pc?.close(); pc = null; video.hidden = true; video.srcObject = sound.srcObject = null; }
+function askWhole() {
+  $('whole').textContent = whole ? 'My part only' : 'Whole screen + sound';
+  if (!whole) hangUp();
+  if (ws?.readyState === 1) ws.send('whole ' + +whole);
+}
+$('whole').addEventListener('click', () => {
+  whole = !whole;
+  try { localStorage.setItem('fsa.whole', +whole); } catch { /* private mode */ }
+  askWhole();
+});
+async function answer(socket, offer) {
+  hangUp();
+  if (!whole || !window.RTCPeerConnection) return;
+  const mine = pc = new RTCPeerConnection();
+  mine.ontrack = ({ track, receiver }) => {
+    if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;   // soon rather than smooth
+    const el = track.kind === 'video' ? video : sound;
+    el.srcObject = new MediaStream([track]);
+    el.play().catch(() => {});                        // sound may have to wait for a touch
+  };
+  mine.onconnectionstatechange = () => { if (mine === pc && mine.connectionState !== 'connected') video.hidden = true; };
+  const gathered = new Promise((done) => { mine.onicecandidate = (e) => { if (!e.candidate) done(); }; });
+  await mine.setRemoteDescription({ type: 'offer', sdp: offer });
+  // The browser there hides its address behind a name that only its own network can
+  // look up. The relay runs on the same computer, so try where that was as well.
+  for (const [, before, after] of offer.matchAll(/^a=(candidate:\S+ \d udp \d+ )\S+\.local( .*?)\r?$/gm)) {
+    mine.addIceCandidate({ candidate: before + gameAt + after, sdpMLineIndex: 0 }).catch(() => {});
+  }
+  await mine.setLocalDescription();
+  await gathered;
+  if (mine === pc && socket.readyState === 1) socket.send(JSON.stringify({ answer: mine.localDescription.sdp }));
+}
+video.addEventListener('timeupdate', () => {          // it moves: cover the pictures
+  if (video.hidden && pc?.connectionState === 'connected') { video.hidden = false; say.textContent = ''; }
+});
+addEventListener('pointerup', () => { if (sound.srcObject && sound.paused) sound.play().catch(() => {}); });
+
 addEventListener('hashchange', () => location.reload());
 setInterval(() => { if (ws?.readyState === 1) ws.send('p'); }, 2000);
 
@@ -180,6 +250,7 @@ function buttonAt(x, y) {
 }
 
 addEventListener('pointerdown', (e) => {
+  if (e.target === $('whole')) return;
   e.preventDefault();
   const isPad = onPad(e.clientX, e.clientY);
   fingers.set(e.pointerId, { pad: isPad, bits: (isPad ? direction : buttonAt)(e.clientX, e.clientY) });
@@ -201,7 +272,7 @@ const dropAll = () => { fingers.clear(); send(); };
 addEventListener('blur', dropAll);
 document.addEventListener('visibilitychange', dropAll);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
-document.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });   // iOS: no zoom, no magnifier
+document.addEventListener('touchstart', (e) => { if (e.target !== $('whole')) e.preventDefault(); }, { passive: false });   // iOS: no zoom, no magnifier
 connect();
 </script>
 </body>

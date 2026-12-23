@@ -209,7 +209,7 @@ set_property(TARGET fsa APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_save.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_audio.js
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_harness.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_gba.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_pads.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_coop.js)
 
-# --- Telemetry for tools/serve.py --otel (docs/OBSERVABILITY.md): ninja otel ----
+# --- Telemetry for tools/serve.py --otel (docs/OBSERVABILITY.md): make telemetry ----
 # Its own target, so that the game builds without npm. The versions are pinned by
 # platform/otel/package-lock.json.
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/fsa_otel.js
@@ -219,6 +219,21 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/fsa_otel.js
   DEPENDS platform/otel/otel.js platform/otel/package.json platform/otel/package-lock.json
   VERBATIM)
 add_custom_target(otel DEPENDS ${CMAKE_BINARY_DIR}/fsa_otel.js)
+# A trial: spans from inside the game, with OpenTelemetry's C++ kit.
+option(FSA_OTEL_CPP "make spans in the game with opentelemetry-cpp (trial; docs/OBSERVABILITY.md)" OFF)
+if(FSA_OTEL_CPP)
+  include(FetchContent)
+  FetchContent_Declare(opentelemetry-cpp EXCLUDE_FROM_ALL
+    URL https://github.com/open-telemetry/opentelemetry-cpp/archive/refs/tags/v1.30.0.tar.gz)
+  foreach(o OTELCPP_BUILD_TESTING OTELCPP_WITH_EXAMPLES OTELCPP_WITH_BENCHMARK OTELCPP_WITH_FUNC_TESTS OTELCPP_INSTALL)
+    set(${o} OFF CACHE BOOL "" FORCE)
+  endforeach()
+  FetchContent_MakeAvailable(opentelemetry-cpp)
+  add_library(fsa_otel_cpp STATIC platform/otel/spans.cpp)
+  target_link_libraries(fsa_otel_cpp PRIVATE opentelemetry_trace)
+  target_compile_definitions(fsa_platform PRIVATE FSA_OTEL_CPP=1)
+  target_link_libraries(fsa_platform PRIVATE fsa_otel_cpp)
+endif()
 
 # --- Diagnostics build (docs/DIAGNOSTICS.md): function coverage and stub hits ---
 # Every game/JSystem unit and the platform layer are built with
@@ -270,12 +285,16 @@ if(FSA_DIAG)
   endif()
 endif()
 
-add_custom_command(TARGET fsa POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/index.html ${CMAKE_BINARY_DIR}/index.html
-  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/touch.js ${CMAKE_BINARY_DIR}/touch.js
-  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/phones.js ${CMAKE_BINARY_DIR}/phones.js
-  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/phone.html ${CMAKE_BINARY_DIR}/phone.html
-  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/gputrace.js ${CMAKE_BINARY_DIR}/gputrace.js)
+# The page's files, each copied when it changes: not after a link, which a change to
+# the page alone does not cause.
+set(FSA_PAGE index.html touch.js phones.js phone.html gputrace.js)
+foreach(f ${FSA_PAGE})
+  add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${f} DEPENDS ${CMAKE_SOURCE_DIR}/platform/web/${f}
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/${f} ${CMAKE_BINARY_DIR}/${f})
+endforeach()
+list(TRANSFORM FSA_PAGE PREPEND ${CMAKE_BINARY_DIR}/ OUTPUT_VARIABLE FSA_PAGE_BUILT)
+add_custom_target(page DEPENDS ${FSA_PAGE_BUILT})
+add_dependencies(fsa page)
 
 # --- Diagnostics build: uninitialised reads (docs/DIAGNOSTICS.md) --------------
 # Fresh JKR heap blocks are filled with 0xA5; after the link,

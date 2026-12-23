@@ -1,13 +1,14 @@
 # Observability: how it works
 
-**Status: built, and tried with a stand-in for the game, not yet in a real one**
-(see "Not checked"). "Checked" means read in this repo's code or in the linked
+**Status: built, and checked with the real game, played by a test** (`make test-record`;
+see "Not checked" for the rest). "Checked" means read in this repo's code or in the linked
 documentation. "Estimate" and "to test" mean what they say.
 
 ## Using it
 
 ```sh
-make record ISO=path/to/your.iso
+make disc ISO=path/to/your.iso     # once
+make record
 ```
 
 It builds the game and the telemetry (needs npm), starts Grafana (needs Docker) and
@@ -22,6 +23,8 @@ arrive every 10 seconds.
 - Recordings live in the Docker volume `fsaport-otel_data`: numbers for a year,
   traces for about two weeks (Tempo's default). `make grafana-stop`
   keeps them; `docker compose -f tools/grafana/compose.yaml down --volumes` deletes them.
+- The dashboard shows games played by a person; **Played by** at the top switches to
+  those a test played. The page knows by itself: `navigator.webdriver` is on under Playwright.
 - The dashboard is `tools/grafana/dashboard.json`. A change made in Grafana is not
   written back: export it over that file.
 
@@ -90,7 +93,7 @@ stopped after it includes the **waiting**. The "game ms/frame" number in the
 
 - **The switch.** `serve.py --otel` puts `fsa_otel.js` in the page where
   `index.html` says `<!-- otel -->`. No address or link can turn it on.
-- **The bundle.** `make otel` installs the pinned packages of
+- **The bundle.** `make telemetry` installs the pinned packages of
   `platform/otel/package-lock.json` and bundles them with `otel.js`: 121 KB, 34 KB
   compressed. A separate target, so that the game builds without npm.
 - **Frames.** `platform_frame_end()` (`platform/vi.cpp`) calls `Module.fsaFrame`
@@ -110,7 +113,7 @@ stopped after it includes the **waiting**. The "game ms/frame" number in the
 |---|---|---|
 | A. OTLP/JSON written by hand | was used first | No dependency, but we owned the formatting. |
 | **B. OTel JS SDK in the page** | **used** | It sees the page, the disc, phones and crashes, and batches and sends by itself. The cost: npm packages, senders still at version 0.x, and browser support that the project calls ["experimental"](https://github.com/open-telemetry/opentelemetry-js#readme). Its automatic instrumentation is left out. |
-| C. OTel C++ SDK in the game | tried on its own only | Version 1.30.0's trace and metrics libraries compile with Emscripten without changes. Its batch senders each start a `std::thread` and its HTTP client is curl, so finished spans would go to the page to be sent. Not linked into the game yet, so size and cost are unknown. |
+| C. OTel C++ SDK in the game | a trial build, off by default | For what only the game can see; see "Spans from inside the game". Its batch senders each start a `std::thread` and its HTTP client is curl, so finished spans go to the page, and B sends them. |
 | D. [WASI OTel](https://github.com/WebAssembly/wasi-otel) | no | A phase 2 proposal for wasm components on servers, not for browsers. |
 
 **One trap with B.** The official browser guide keeps track of the "current span"
@@ -138,13 +141,42 @@ Durations are in seconds, as OTel asks. Everything about a frame carries `fsa.st
 | How much is drawn? | gauge | `fsa.frame.draws` |
 | How busy is the thread switching? | counter | `fsa.jspi.suspends` |
 | Does the disc hold it up? | histogram, counter | `fsa.disc.read.duration`, `fsa.disc.read.size` |
+| Does the sound break up? | counter | `fsa.audio.underruns`: times the game was late with sound |
 | Is wasm memory growing? | gauge | `fsa.wasm.memory.size`: starts at 256 MiB, limit 2 GiB, never shrinks |
 | Do the phones keep up? | histograms, by `fsa.player` | `fsa.phone.picture.delay` (sent to shown; its count gives pictures a second), `fsa.phone.press.delay` |
 | Which frames and reads were bad? | spans | `frame.slow`, over 50 ms; `disc.read`, over 100 ms |
 | Why was starting slow? | trace | `startup` > `startup.wasm`, `startup.disc` |
 | Where did a press spend its time? | trace | `phone.press` > `.game`, `.encode`, `.show` |
 | Did it crash? | log | `exception.type`, `.message`, `.stacktrace` ([standard names](https://opentelemetry.io/docs/specs/semconv/exceptions/exceptions-logs/)) |
-| Is telemetry itself being cut short? | counter | `fsa.telemetry.dropped`: at most 60 such spans a minute are kept |
+| Did the game complain, without stopping? | log | `game.error`: Aurora's errors, `PANIC`, `FATAL`, and the game code failing to load |
+| Did a phone fail or drop out? | logs, with `fsa.phone` | `phone.error`; `phone.lost`, with why; `phone.back`, with how long it was away |
+| What happened, and when? | logs, level INFO | `page.state` (open, hidden, back, closed), `page.gpu`, `game.disc`, `game.start`, `game.stage` (with the seconds spent in the last one), `game.players` (and their controllers), `game.save`, `game.gba`, `phone.joined` |
+| Was a phone turned away? | log | `phone.refused`: a wrong code, or four in already |
+| Who played? | on everything | `deployment.environment.name`: `play`, or `test` under Playwright |
+| Is telemetry itself being cut short? | counter | `fsa.telemetry.dropped`: at most 60 such spans, 30 problems and 120 activities a minute are kept |
+
+A percentile is a guess within a bucket (`FRAME` and `WAIT` in `otel.js`). One that stays
+at 95% of the smallest bucket, 0.095 ms, only says "faster than 0.1 ms": disc reads from
+memory do. To see such a time, divide the metric's `_sum` by its `_count`.
+
+`make test-record` checks that each of these arrives in Grafana, two tests between them:
+a real game, and the things a short game does not bring about.
+
+### What is left out of the logs
+
+`LINES` in `otel.js` lists what is sent from the page's log; to send another kind of
+line, add it there. The whole log is long, and has the disc's name in it. Button
+presses are not logged one by one (`fsa.phone.press.delay` counts the phones'), nor is
+`serve.py` itself starting and stopping: it has no telemetry kit, and what its phone
+relay does is told by the game page. Two things are taken out of what is sent, because recordings
+get around, in screenshots and exports:
+
+- **Bytes.** Aurora dumps the drawing commands around an error in hex, and those can be
+  the game's own data. Four or more bytes become `[33 bytes #9f3a1c07]`: the same bytes
+  always give the same number, so a repeat can be told. The log on the page (its Log
+  button) has the dump whole.
+- **The phones' join code and a phone's stored id**, which `phone.html` cuts out before
+  it reports an error to the game page.
 
 ### Why not a span per frame
 
@@ -168,9 +200,9 @@ slow disc read. A frame gets a span **only when it was slow**, with a limit per 
   [64 KiB](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon),
   which is plenty for one document.
 - **Cost.** 1.7 microseconds a frame for `Module.fsaFrame` (20,000 calls in Chrome
-  on this Mac), of a budget of 16,700. GPU timing and phones come on top. For the
-  whole of it, in the game: `make test-parts T="recording costs"`
-  prints the time a frame takes with and without.
+  on this Mac), of a budget of 16,700. GPU timing and phones come on top. The
+  whole of it does not show in the game: in stage 0-1 a frame took 2.13 ms without and
+  2.03 ms with, a difference that is noise. `make test-parts T="recording costs"` measures it.
 - For scale, the `FSA_DIAG` build, which counts every function call, takes stage 1
   from 3.47 to 4.52 ms a frame (`docs/DIAGNOSTICS.md`).
 
@@ -230,7 +262,7 @@ by itself; the total includes it, and the picture puts it at the end.
 ## Playwright
 
 `otel.spec.mjs` tests all of it against a collector of its own; it needs a build
-with `make otel` but no disc, except for the cost test. The other suites run
+with `make telemetry` but no disc, except for the cost test. The other suites run
 without telemetry.
 
 Safe to fail a test on: a crash, or memory growing without end. **Do not** fail on
@@ -240,10 +272,32 @@ milliseconds. The suites run with `?fast=1`, which drops the 60 Hz pacing, so
 
 Playwright's own "trace viewer" is a different thing with the same name.
 
-## What is left
+## Spans from inside the game (trial)
 
-Spans from inside the game (option C), such as how long a frame's thread waited.
-The kit compiles; linking it into a trial build, and measuring its size and cost, is next.
+```sh
+make record-cpp
+```
+
+It builds in `build/otel-cpp`, and the first time downloads opentelemetry-cpp 1.30.0. The trial has one measurement: `thread.wait`, when the
+thread that draws a frame waits 5 ms or more in the middle of it. That time is
+otherwise hidden in `fsa.frame.game.duration`. `block_current()`
+(`platform/os_thread.cpp`) times it and `platform/otel/spans.cpp` makes the span.
+
+| | Normal build | Trial |
+|---|---|---|
+| `fsa.wasm` | 7,917,603 bytes | 8,152,115 (3% more) |
+| the same, compressed | 2,734,784 bytes | 2,776,762 (1.5% more) |
+| one span | | about 2.2 microseconds |
+
+Two things to know before adding more:
+
+- **Give spans their times.** The kit's own clock here is `Date.now()`, in whole
+  milliseconds and not on the page's timeline.
+- **Allocate outside the game's heaps.** The kit uses `new`, which JSystem replaces;
+  `spans.cpp` switches to `malloc` around it.
+
+Keep it if `thread.wait` explains slow frames in real play. If it does not, delete
+`spans.cpp` and what `FSA_OTEL_CPP` guards.
 
 ## Risks
 
@@ -261,8 +315,8 @@ The kit compiles; linking it into a trial build, and measuring its size and cost
 
 ## Not checked
 
-- A real game has not been recorded yet, so neither its cost in play nor the stage
-  and player labels have been seen there. The tests draw frames themselves.
+- A long game played by a person. The test plays 20 seconds of stage 0-1, and a real
+  `thread.wait` did not happen in it.
 - Real phones over Wi-Fi: the tests use a phone page on the same machine.
 
 ## Sources
