@@ -22,6 +22,13 @@ u32 platform_retrace_count() { return g_retraceCount; }
 
 u32 g_framesBegun = 0, g_framesDrawn = 0;
 double g_frameStart = 0, g_frameMsSum = 0, g_endMsSum = 0, g_beginMsSum = 0;
+double g_beginMs = 0;
+
+// One finished frame, for the page's telemetry (platform/web/otel.js). Elapsed
+// ms: a game thread that was suspended in the middle counts its wait too.
+EM_JS(void, fsa_js_frame, (double game, double begin, double end, int draws), {
+  if (Module.fsaFrame) Module.fsaFrame(game, begin, end, draws);
+});
 
 void platform_retrace() {
   platform_interrupt_enter();
@@ -59,7 +66,8 @@ void platform_frame_begin() {
   aurora_update();
   g_inFrame = aurora_begin_frame();
   g_frameStart = emscripten_get_now();
-  g_beginMsSum += g_frameStart - tb;
+  g_beginMs = g_frameStart - tb;
+  g_beginMsSum += g_beginMs;
   if (g_framesBegun <= 3)
     platform_log("[vi] frame %u begun=%d\n", g_framesBegun, (int)g_inFrame);
 }
@@ -73,7 +81,9 @@ void platform_frame_end() {
   double t0 = emscripten_get_now();
   g_frameMsSum += t0 - g_frameStart;
   aurora_end_frame();
-  g_endMsSum += emscripten_get_now() - t0;
+  double endMs = emscripten_get_now() - t0;
+  g_endMsSum += endMs;
+  fsa_js_frame(t0 - g_frameStart, g_beginMs, endMs, (int)aurora_get_stats()->drawCallCount);
   g_inFrame = false;
   if (g_framesDrawn++ < 3)
     platform_log("[vi] frame %u ended\n", g_framesDrawn);

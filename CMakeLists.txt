@@ -194,8 +194,13 @@ target_link_options(fsa PRIVATE
   "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/fsa_audio.js"
   "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/fsa_harness.js"
   -lidbfs.js
-  --profiling-funcs -Wl,--error-limit=0 -Wl,--Map=fsa.map
+  --profiling-funcs -Wl,--build-id -Wl,--error-limit=0 -Wl,--Map=fsa.map
   $<$<BOOL:${FSA_DEBUG_LINES}>:-g -O1>)
+# fsa.wasm.map gives the file and line of a stack's code offsets (emsymbolizer;
+# docs/PORTING.md). Not where DWARF is kept, or where a tool moves the code after the link.
+if(NOT (FSA_DEBUG_LINES OR FSA_DIAG OR FSA_DIAG_UNINIT))
+  target_link_options(fsa PRIVATE -gsource-map)
+endif()
 set_property(TARGET fsa APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_sched.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_disc.js
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_save.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_audio.js
@@ -254,6 +259,7 @@ endif()
 add_custom_command(TARGET fsa POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/index.html ${CMAKE_BINARY_DIR}/index.html
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/touch.js ${CMAKE_BINARY_DIR}/touch.js
+  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/otel.js ${CMAKE_BINARY_DIR}/otel.js
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/phones.js ${CMAKE_BINARY_DIR}/phones.js
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/phone.html ${CMAKE_BINARY_DIR}/phone.html
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/gputrace.js ${CMAKE_BINARY_DIR}/gputrace.js)

@@ -66,7 +66,7 @@ each unit's own flags (from `game/units.txt`):
 | `-fno-strict-return` | MWCC-era functions that fall off the end without a return were compiled as unreachable code and hung. |
 | `-Werror=return-type` | ...but the value such a path returns is still undefined, and MWCC callers read what was left in r3/f1. A missing return is a build error; write the return the original has (see "Functions without a return" below). Every other warning stays off (`-Wno-everything`), except: |
 | `-Werror=return-stack-address`, `=sometimes-uninitialized`, `=infinite-recursion`, `=array-bounds` | the other undefined behaviour MWCC's codegen made work by accident; build errors (see "Other undefined behaviour" below). |
-| `-gline-tables-only` | `tools/wasm_where.sh` maps a Chrome stack offset to a source line. |
+| `-gline-tables-only` | the link turns the line tables into `fsa.wasm.map` (`-gsource-map`), which gives a Chrome stack offset its source line. |
 | `-nostdinc` | the units use the decomp's MSL headers for now (see "Open questions"). |
 | `-fsigned-char` | wasm's default too; stated so the 64-bit/ARM builds agree. |
 | `-fno-rtti -fno-exceptions` | the game was built with `-RTTI off`; it has no `try`/`throw`. |
@@ -354,7 +354,10 @@ Worth checking for in any code that misbehaves:
   stage, fade, message windows and live actors, `Module._fsa_dump_threads()`
   the threads, and `Module._fsa_set_dvd_log(1)` every file opened and every
   failed archive lookup; `[pad]` lines show port 0's buttons as they change;
-  `tools/wasm_where.sh` symbolises offsets (`-DFSA_DEBUG_LINES=ON`).
+  for the source line of a stack's `wasm-function[N]:0x3cb690`, with emsdk's
+  environment loaded, `cd build/web && emsymbolizer fsa.wasm 0x3cb690`. It works on
+  the normal build, but only on the very build the stack came from: the page logs
+  its id at the start (`[page] build ...`). DevTools reads the same map by itself.
 
 ## Open questions
 
