@@ -37,11 +37,12 @@ before any game code runs (`platform/web/fsa_disc.js`, `platform/dol_data.cpp`).
 Needs emscripten 5.0.6 and Chrome/Edge 137+ (WebGPU and JSPI).
 
 ```sh
-source ../fsadecomp/tools/emsdk/emsdk_env.sh
-emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
-ninja -C build/web fsa
-python3 tools/serve.py --port 8811 --dir build/web          # then open it and drop your disc image
+make serve          # builds, serves on port 8790; then open it and drop your disc image
 ```
+
+`make` lists the other commands. They look for emscripten in
+`../fsadecomp/tools/emsdk`; `EMSDK=/path` names another place.
+`make serve ISO=path/to/your.iso` and `PHONES=1` pass on the options below.
 
 `--iso path/to/your.iso` on `tools/serve.py` also serves your image at
 `/local.iso`, for testing with `?iso=local.iso` (local only; never expose it).

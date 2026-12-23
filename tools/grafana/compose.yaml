@@ -1,0 +1,20 @@
+# Grafana with its databases and an OpenTelemetry collector, for tools/serve.py --otel
+# (docs/OBSERVABILITY.md):
+#
+#     make grafana      http://127.0.0.1:3000/d/fsaport
+#
+# Only this machine can reach it. What it has recorded is in the volume `data`, which
+# stays until `docker compose ... down --volumes`.
+name: fsaport-otel
+services:
+  grafana:
+    image: grafana/otel-lgtm:0.44.0
+    environment:
+      PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=1y   # its own default is 15 days
+    ports: ["127.0.0.1:3000:3000", "127.0.0.1:4318:4318"]
+    volumes:
+      - data:/data
+      - ./dashboard.json:/otel-lgtm/grafana/conf/provisioning/dashboards/fsaport/fsaport.json:ro
+      - ./dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/fsaport.yaml:ro
+volumes:
+  data:

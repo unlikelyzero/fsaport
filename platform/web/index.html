@@ -552,7 +552,7 @@
     await runtimeReady;
     statusEl.textContent = 'Running';
     Module.fsaDisc = traceDisc(disc);
-    if (window.fsaOtel) fsaOtel.disc(Module.fsaDisc);  // ?otel=1 (docs/OBSERVABILITY.md)
+    if (window.fsaOtel) fsaOtel.disc(Module.fsaDisc);  // tools/serve.py --otel (docs/OBSERVABILITY.md)
     if (discQuery.get('discrecord') === '1') recordDiscBlocks(Module.fsaDisc);
     await Module.fsaSaveInit();
     // ?stage=S or ?stage=S-L: skip the menus and start in stage S, level L.
@@ -965,7 +965,7 @@
 <script src="touch.js"></script>
 <script src="phones.js"></script>
 <script src="gputrace.js"></script>
-<script src="otel.js"></script>
+<!-- otel -->
 <script src="fsa.js"></script>
 </body>
 </html>

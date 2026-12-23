@@ -1,5 +1,5 @@
 // Needs a build in build/web and your own disc image: FSA_ISO=/path/to/disc.iso npm test
-// WATCH=1: a visible window with sound, at normal speed.
+// FSA_DIR: another build than build/web. WATCH=1: a visible window with sound, at normal speed.
 import { defineConfig } from '@playwright/test';
 
 const watch = !!process.env.WATCH;
@@ -24,7 +24,7 @@ export default defineConfig({
     launchOptions: { args: ['--enable-unsafe-webgpu', watch ? '--autoplay-policy=no-user-gesture-required' : '--mute-audio'] },
   },
   webServer: {
-    command: `python3 tools/serve.py --port ${port} --phones --phones-bind 127.0.0.1 --phones-port ${port + 50} --dir build/web --iso "$FSA_ISO"`,
+    command: `python3 tools/serve.py --port ${port} --phones --phones-bind 127.0.0.1 --phones-port ${port + 50} --dir ${process.env.FSA_DIR || 'build/web'} --iso "$FSA_ISO"`,
     cwd: '../..',
     port,
   },

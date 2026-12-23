@@ -24,10 +24,14 @@ u32 g_framesBegun = 0, g_framesDrawn = 0;
 double g_frameStart = 0, g_frameMsSum = 0, g_endMsSum = 0, g_beginMsSum = 0;
 double g_beginMs = 0;
 
-// One finished frame, for the page's telemetry (platform/web/otel.js). Elapsed
+extern "C" void fsa_harness_scene(s32* out);  // game/src/port/harness_state.cpp
+extern "C" u32 fsa_coop_state();              // coop.cpp
+
+// One finished frame, for the page's telemetry (platform/otel/otel.js). Elapsed
 // ms: a game thread that was suspended in the middle counts its wait too.
-EM_JS(void, fsa_js_frame, (double game, double begin, double end, int draws), {
-  if (Module.fsaFrame) Module.fsaFrame(game, begin, end, draws);
+// stage is -1 outside the stages.
+EM_JS(void, fsa_js_frame, (double game, double begin, double end, int draws, int stage, int level, int players), {
+  if (Module.fsaFrame) Module.fsaFrame(game, begin, end, draws, stage, level, players);
 });
 
 void platform_retrace() {
@@ -86,7 +90,10 @@ void platform_frame_end() {
   aurora_end_frame();
   double endMs = emscripten_get_now() - t0;
   g_endMsSum += endMs;
-  fsa_js_frame(t0 - g_frameStart, g_beginMs, endMs, (int)aurora_get_stats()->drawCallCount);
+  s32 scene[3];
+  fsa_harness_scene(scene);
+  fsa_js_frame(t0 - g_frameStart, g_beginMs, endMs, (int)aurora_get_stats()->drawCallCount, scene[0] == 7 ? scene[1] : -1,
+               scene[2], __builtin_popcount(fsa_coop_state() & 15));
   g_inFrame = false;
   if (g_framesDrawn++ < 3)
     platform_log("[vi] frame %u ended\n", g_framesDrawn);

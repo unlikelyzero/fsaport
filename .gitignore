@@ -6,7 +6,11 @@
 
 # Port diagnostics output (tools/serve.py --diag logs/diag)
 /logs/
+
+# This machine's own settings for make
+/local.mk
 __pycache__/
+node_modules/
 
 # Screenshots: no pictures of the game in the repo.
 *.png

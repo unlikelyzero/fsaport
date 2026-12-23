@@ -57,20 +57,33 @@
 
   function onText(text) {
     if (text[0] === '{') { ({ url, warn = '' } = JSON.parse(text)); button.hidden = false; draw(); return; }
-    const m = /^([0-3]) (join|leave|k|p|i (\d{1,4}))$/.exec(text);
+    const m = /^([0-3]) (join|leave|k(?: (\d{1,6}))?|p|i (\d{1,4})(?: (\d{1,9}))?)$/.exec(text);
     if (!m) return;
     const seat = seats[+m[1]];
     if (m[2] === 'join') {
       clearTimeout(seat.away);
-      Object.assign(seat, { here: true, plugged: true, told: -1, keys: 0, since: {}, ready: true });
+      Object.assign(seat, { here: true, plugged: true, told: -1, keys: 0, since: {}, ready: true, sent: 0, press: null });
       apply(seat); draw();
     } else if (m[2] === 'leave') {
       Object.assign(seat, { here: false, keys: 0, since: {}, ready: false });
       apply(seat);             // let go of everything now, give the Link up if it stays away
       seat.away = setTimeout(() => { seat.plugged = false; apply(seat); draw(); }, AWAY);
       draw();
-    } else if (m[2] === 'k') seat.ready = true;
-    else if (m[3]) setKeys(seat, +m[3] & 1023);
+    } else if (m[2][0] === 'k') {
+      seat.ready = true;
+      if (window.fsaOtel && seat.sent && seat.player >= 0) {
+        fsaOtel.picture(seat.player, seat.sent);
+        if (seat.press?.sent) { if (m[3]) fsaOtel.press(seat.player, seat.press, +m[3]); seat.press = null; }
+      }
+      seat.sent = 0;
+    } else if (m[4]) {
+      const keys = +m[4] & 1023;
+      // Telemetry follows one press at a time, by the phone's own number for it.
+      if (window.fsaOtel && m[5] && !seat.press && keys & ~seat.keys && Module.calledRun) {
+        seat.press = { n: +m[5], arrived: performance.now(), reads: Module._fsa_harness_reads(), taken: 0, sent: 0 };
+      }
+      setKeys(seat, keys);
+    }
   }
 
   //---- pictures -----------------------------------------------------------
@@ -100,9 +113,15 @@
     g.imageSmoothingEnabled = !room;                    // a GBA's own pixels
     g.drawImage(from, x * W, y * H, w * W, h * H, (VIEW_W - dw) / 2, (VIEW_H - dh) / 2, dw, dh);
     seat.ready = false; seat.busy = true;
+    // The first picture since the game read the pad again can show the press.
+    const press = seat.press && !seat.press.taken && Module._fsa_harness_reads() !== seat.press.reads ? seat.press : null;
+    if (press) press.taken = performance.now();
     c.toBlob((blob) => {
       seat.busy = false;
-      if (blob && seat.here && ws && ws.readyState === 1) ws.send(new Blob([new Uint8Array([seat.n]), blob]));
+      if (!blob || !seat.here || !ws || ws.readyState !== 1) return;
+      seat.sent = performance.now();
+      if (press) { press.sent = seat.sent; ws.send(`${seat.n} {"seen":${press.n}}`); }
+      ws.send(new Blob([new Uint8Array([seat.n]), blob]));
     }, 'image/jpeg', 0.7);
   }
 

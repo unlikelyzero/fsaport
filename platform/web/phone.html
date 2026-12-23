@@ -97,6 +97,8 @@ let me = Math.random().toString(36).slice(2, 14);
 try { me = localStorage.getItem('fsa.phone') || me; localStorage.setItem('fsa.phone', me); } catch { /* private mode */ }
 
 let ws, sent = -1;
+let presses = 0, seen = 0;       // the game page asks how long a press took to show: {"seen": its number}
+const pressedAt = new Map();
 const fingers = new Map();       // pointerId -> { pad: bool, bits }
 
 function connect() {
@@ -105,7 +107,8 @@ function connect() {
   const here = ws = new WebSocket(`${location.origin.replace('http', 'ws')}/join?${encodeURIComponent(code)}.${me}`);
   here.onmessage = async (e) => {
     if (typeof e.data === 'string') {
-      const { player } = JSON.parse(e.data);
+      const { player, seen: n } = JSON.parse(e.data);
+      if (n) { seen = n; return; }                    // the next picture shows that press
       if (player === undefined) {                     // the relay: we are in
         document.body.className = $('who').textContent = '';
         say.textContent = 'Waiting for the game…';
@@ -121,7 +124,8 @@ function connect() {
       $('view').getContext('2d').drawImage(img, 0, 0);
       img.close(); say.textContent = '';
     } catch { /* a broken picture: ask for the next */ }
-    if (here.readyState === 1) here.send('k');
+    if (here.readyState === 1) here.send(pressedAt.has(seen) ? 'k ' + Math.round(performance.now() - pressedAt.get(seen)) : 'k');
+    seen = 0;
   };
   here.onclose = (e) => {
     fingers.clear(); show(0);
@@ -146,7 +150,10 @@ function send() {
   if (keys === sent) return;
   if (sent >= 0 && keys & ~sent && navigator.vibrate) navigator.vibrate(8);
   show(keys);
-  if (ws?.readyState === 1) { ws.send('i ' + keys); sent = keys; }
+  if (ws?.readyState === 1) {
+    ws.send(`i ${keys} ${++presses}`); sent = keys;
+    pressedAt.set(presses, performance.now()); pressedAt.delete(presses - 100);
+  }
 }
 
 // The pad: eight ways by angle, from anywhere in its square, and wherever the

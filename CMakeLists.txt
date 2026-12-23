@@ -209,6 +209,17 @@ set_property(TARGET fsa APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_save.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_audio.js
   ${CMAKE_SOURCE_DIR}/platform/web/fsa_harness.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_gba.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_pads.js ${CMAKE_SOURCE_DIR}/platform/web/fsa_coop.js)
 
+# --- Telemetry for tools/serve.py --otel (docs/OBSERVABILITY.md): ninja otel ----
+# Its own target, so that the game builds without npm. The versions are pinned by
+# platform/otel/package-lock.json.
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/fsa_otel.js
+  COMMAND npm ci --no-audit --no-fund --loglevel=error
+  COMMAND npm run -s build -- --outfile=${CMAKE_BINARY_DIR}/fsa_otel.js
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/platform/otel
+  DEPENDS platform/otel/otel.js platform/otel/package.json platform/otel/package-lock.json
+  VERBATIM)
+add_custom_target(otel DEPENDS ${CMAKE_BINARY_DIR}/fsa_otel.js)
+
 # --- Diagnostics build (docs/DIAGNOSTICS.md): function coverage and stub hits ---
 # Every game/JSystem unit and the platform layer are built with
 # -finstrument-functions (platform/diag_cov.cpp counts the entries); after the
@@ -262,7 +273,6 @@ endif()
 add_custom_command(TARGET fsa POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/index.html ${CMAKE_BINARY_DIR}/index.html
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/touch.js ${CMAKE_BINARY_DIR}/touch.js
-  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/otel.js ${CMAKE_BINARY_DIR}/otel.js
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/phones.js ${CMAKE_BINARY_DIR}/phones.js
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/phone.html ${CMAKE_BINARY_DIR}/phone.html
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/platform/web/gputrace.js ${CMAKE_BINARY_DIR}/gputrace.js)
