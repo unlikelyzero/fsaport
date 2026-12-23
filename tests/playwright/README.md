@@ -11,6 +11,7 @@ and your own disc image:
 
 - `phones.spec.mjs`: phone pages join the game, move their own Links and get a
   steady picture (docs/PHONE_GBA.md).
+- `coop.spec.mjs`: which device drives which player in local co-op. Needs no disc.
 - `fast.spec.mjs`: the whole game, each stage won by a test hook (below).
 - `legit.spec.mjs`: the game played fairly, with the pad alone. One test per stage,
   each following `routes/STAGE.txt`. A stage starts directly (`{ stage: '0-1' }`),

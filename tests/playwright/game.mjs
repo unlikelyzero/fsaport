@@ -36,7 +36,7 @@ export class Game {
   // take over the pad with the game paused.
   async start({ script, stage, save, hearts } = {}) {
     this.hearts = hearts;  // keep them full (fsa_test_heal)
-    const q = new URLSearchParams({ iso: 'local.iso' });
+    const q = new URLSearchParams({ iso: 'local.iso', coop: '0' });  // co-op reads its devices by the clock, not by the read
     if (!process.env.WATCH) q.set('fast', '1');
     if (!save) q.set('nosave', '1');
     if (script) q.set('script', script);

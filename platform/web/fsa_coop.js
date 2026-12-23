@@ -235,6 +235,8 @@ Module.fsaCoopInit = function () {
     }
     kbA.st = keyState(KEYS_A);
     kbB.st = keyState(KEYS_B);
+    // Until someone joins with them, the arrows are player 1's C-stick (formations).
+    if (kbB.slot <= 0) Object.assign(kbB.st, { cx: kbB.st.sx, cy: kbB.st.sy, sx: 0, sy: 0 });
     touch.st = touchSt;
     const gps = navigator.getGamepads ? navigator.getGamepads() : [];
     const seen = new Set();
