@@ -1,6 +1,10 @@
 // Phones as controllers (docs/PHONE_GBA.md): phone pages on this machine join
 // the game and each moves its own Link.
 import { test, expect } from '@playwright/test';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as path } from 'node:path';
 
 let host, url, errors;
 async function join(browser) {
@@ -153,4 +157,37 @@ test('no control overlaps, notch or not, and each button sends its own key', asy
     return keys;
   });
   expect(sent).toEqual([1, 2, 512, 256, 8, 4]);
+});
+
+// Its own server and browser: a certificate made for this test, for a name only this browser knows.
+test('with a certificate the shown address is https and a phone joins over wss', async ({ playwright, baseURL }) => {
+  const dir = mkdtempSync(path(tmpdir(), 'fsa-tls-')), cert = path(dir, 'cert.pem'), key = path(dir, 'key.pem');
+  const port = Number(new URL(baseURL).port) + 10, root = path(import.meta.dirname, '../..');
+  let server, browser;
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=phones.test',
+      '-addext', 'subjectAltName=DNS:phones.test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    server = spawn('python3', ['tools/serve.py', '--port', port, '--phones', '--phones-bind', '127.0.0.1', '--phones-port', port + 50,
+      '--phones-cert', cert, '--phones-key', key, '--phones-host', 'phones.test'].map(String), { cwd: root, stdio: 'inherit' });
+    browser = await playwright.chromium.launch({ channel: 'chrome', args: ['--host-resolver-rules=MAP phones.test 127.0.0.1'] });
+    const game = await browser.newPage();
+    await expect(async () => { await game.goto(`http://127.0.0.1:${port}/`); }).toPass({ timeout: 10_000 });
+    await game.locator('#phones').click();
+    await expect(game.locator('#phonespanel .qr svg')).toBeVisible();
+    const shown = await game.locator('#phonespanel a').textContent();
+    expect(shown).toMatch(new RegExp(`^https://phones\\.test:${port + 50}/#\\w{6}$`));
+    await expect(game.locator('#phonespanel .note')).toContainText('phones.test');   // no DNS record: it says so
+
+    const phone = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+    const socket = phone.waitForEvent('websocket');
+    await phone.goto(shown);
+    await seated(phone, 0);
+    expect((await socket).url()).toContain(`wss://phones.test:${port + 50}/join?`);
+    expect(await phone.evaluate(() => isSecureContext)).toBe(true);
+    await expect(game.locator('#phonespanel li').first()).toContainText('playing');
+  } finally {
+    await browser?.close();
+    server?.kill();
+    rmSync(dir, { recursive: true });
+  }
 });

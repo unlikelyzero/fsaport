@@ -22,7 +22,9 @@ DIR/<run>/<name>.jsonl.
 With --phones, phones on the same network can join as controllers: the page
 gets a Phones button with a QR code. They reach a second port (8900, or
 --phones-port) that has the phone page only (tools/phones.py); this server,
-with the disc, still answers this machine alone."""
+with the disc, still answers this machine alone. That port speaks https with
+--phones-cert FULLCHAIN.pem --phones-key KEY.pem --phones-host NAME, where NAME
+is in the certificate and points to this machine (docs/PHONE_GBA.md)."""
 import argparse, datetime, http.server, json, os, re, threading
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -174,7 +176,14 @@ ap.add_argument('--diag')
 ap.add_argument('--phones', action='store_true')
 ap.add_argument('--phones-port', type=int, default=8900)
 ap.add_argument('--phones-bind', default='0.0.0.0')
+ap.add_argument('--phones-cert')
+ap.add_argument('--phones-key')
+ap.add_argument('--phones-host')
 a = ap.parse_args()
+tls = (a.phones_cert, a.phones_key, a.phones_host)
+if any(tls) and not (a.phones and all(tls)):
+    ap.error('--phones-cert, --phones-key and --phones-host go together, with --phones')
+tls = (os.path.abspath(tls[0]), os.path.abspath(tls[1]), tls[2]) if any(tls) else None
 if a.diag:
     Handler.diag = os.path.abspath(a.diag)
     os.makedirs(Handler.diag, exist_ok=True)
@@ -186,6 +195,10 @@ if a.logs:
 os.chdir(a.dir)
 if a.phones:
     import phones
-    Handler.hub = phones.start(a.phones_bind, a.phones_port, os.path.abspath('phone.html'))
+    Handler.hub = phones.start(a.phones_bind, a.phones_port, os.path.abspath('phone.html'), tls)
     print('phones:', Handler.hub.url(), flush=True)
+    if tls:
+        print('phones: certificate valid until', Handler.hub.until, flush=True)
+    if Handler.hub.warning():
+        print('phones:', Handler.hub.warning(), flush=True)
 http.server.ThreadingHTTPServer(('127.0.0.1', a.port), Handler).serve_forever()

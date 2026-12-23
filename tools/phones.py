@@ -4,11 +4,12 @@ Two listeners meet here. The game page (served to this machine only) opens
 ws://127.0.0.1:PORT/phones; phones open http://THIS-MACHINE:8900/ and a
 WebSocket back to it with the code from the game page's QR code. This listener
 has the phone page and that socket and nothing else: no files, no disc.
+With a certificate it is https:// and wss:// instead (docs/PHONE_GBA.md).
 
 Phone -> game: the phone's text, with its player number put in front ("2 ...").
 Game -> phone: binary messages, first byte the player number, rest a picture.
 """
-import base64, hashlib, hmac, http.server, json, os, secrets, socket, struct, threading
+import base64, hashlib, hmac, http.server, json, re, secrets, select, socket, ssl, struct, threading
 
 GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'  # no 0/O, 1/I/L
@@ -28,7 +29,7 @@ class Socket:
         handler.end_headers()
         handler.wfile.flush()
         handler.close_connection = True
-        self.r, self.c, self.limit, self.lock = handler.rfile, handler.connection, limit, threading.Lock()
+        self.c, self.buf, self.limit, self.lock = handler.connection, bytearray(), limit, threading.Lock()
         self.c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         # A phone that went away without a word is noticed by its silence (the
         # page says something every 2 s), and one that stops reading by the send.
@@ -47,7 +48,8 @@ class Socket:
 
     def kill(self):
         try:
-            self.c.shutdown(socket.SHUT_RDWR)
+            # Not SSLSocket's own, which goes back to sending in the clear.
+            socket.socket.shutdown(self.c, socket.SHUT_RDWR)
         except OSError:
             pass
 
@@ -55,12 +57,27 @@ class Socket:
         self.send(struct.pack('>H', code) + why.encode(), 8)
 
     def _read(self, n):
-        try:
-            data = self.r.read(n)
-        except (OSError, ValueError):
-            raise Closed
-        if len(data) < n:
-            raise Closed
+        # Another thread may be sending, and OpenSSL must not read and write one
+        # connection at once: read under the lock without waiting, wait without it.
+        while len(self.buf) < n:
+            try:
+                with self.lock:
+                    self.c.settimeout(0)
+                    try:
+                        data = self.c.recv(65536)
+                    finally:
+                        self.c.settimeout(8)
+            except (ssl.SSLWantReadError, BlockingIOError):
+                if select.select([self.c], [], [], 8)[0]:
+                    continue
+                raise Closed
+            except OSError:
+                raise Closed
+            if not data:
+                raise Closed
+            self.buf += data
+        data = bytes(self.buf[:n])
+        del self.buf[:n]
         return data
 
     def recv(self):
@@ -90,23 +107,37 @@ class Socket:
                 data = b''.join(parts)
                 return data.decode('utf-8', 'replace') if kind == 1 else data
 
+def lan_ip():
+    # The address other machines see: which interface a packet would leave by (none is sent).
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(('192.0.2.1', 9))
+            return s.getsockname()[0]
+        except OSError:
+            return '127.0.0.1'
+
 class Hub:
-    def __init__(self, port):
+    def __init__(self, port, name=None):
+        self.name = name  # the certificate's, with TLS
         self.code = ''.join(secrets.choice(ALPHABET) for _ in range(6))
         self.port, self.lock = port, threading.Lock()
         self.host, self.phones, self.seats = None, [None] * 4, [None] * 4  # seats: who sat there last
 
     def url(self):
-        # The address other machines see: which interface a packet would leave by (none is sent).
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        return f'{"https" if self.name else "http"}://{self.name or lan_ip()}:{self.port}/#{self.code}'
+
+    def warning(self):
+        """Why phones will not get here, if that shows from this side; else ''."""
+        ip = lan_ip()
+        if ip.startswith('127.'):
+            return 'This computer is not on a network, so phones cannot reach it.'
+        if not self.name:
+            return ''
         try:
-            s.connect(('192.0.2.1', 9))
-            ip = s.getsockname()[0]
+            found = sorted({a[4][0] for a in socket.getaddrinfo(self.name, None, socket.AF_INET)})
         except OSError:
-            ip = '127.0.0.1'
-        finally:
-            s.close()
-        return f'http://{ip}:{self.port}/#{self.code}'
+            return f'{self.name} has no address here. Its DNS record should be {ip}; if it is, this network blocks names for private addresses.'
+        return '' if found == [ip] else f'{self.name} points to {", ".join(found)}, but this computer is {ip}. Change its DNS record.'
 
     def tell_host(self, text):
         host = self.host
@@ -122,6 +153,9 @@ class Hub:
         if old:
             old.close(4001, 'another game page took over')
         ws.send(json.dumps({'url': self.url()}))
+        warn = self.warning()  # after the address: looking the name up can take a while
+        if warn:
+            ws.send(json.dumps({'url': self.url(), 'warn': warn}))
         for i in here:
             ws.send(f'{i} join')
         try:
@@ -161,7 +195,7 @@ class Hub:
                 if isinstance(m, str):
                     self.tell_host(f'{seat} {m}')
         except Closed:
-            pass
+            ws.kill()  # before the handler closes it, with a picture perhaps on its way
         with self.lock:
             gone = self.phones[seat] is ws
             if gone:
@@ -175,10 +209,16 @@ def local_page(handler):
     host = handler.headers.get('Host') or ''
     return host.rsplit(':', 1)[0] in ('127.0.0.1', 'localhost') and handler.headers.get('Origin') == 'http://' + host
 
-def start(bind, port, page_path):
+def start(bind, port, page_path, tls=None):
+    """tls: (certificate chain file, key file, host name), or None for plain http."""
     class PhoneHandler(http.server.BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
         timeout = 30
+        def handle(self):
+            try:
+                super().handle()
+            except OSError:
+                pass  # went away, or did not speak TLS
         def do_GET(self):
             path, _, query = self.path.partition('?')
             if path == '/join' and (self.headers.get('Upgrade') or '').lower() == 'websocket':
@@ -197,6 +237,29 @@ def start(bind, port, page_path):
         def log_message(self, *a):
             pass
     server = http.server.ThreadingHTTPServer((bind, port), PhoneHandler)
-    hub = Hub(server.server_address[1])
+    hub = Hub(server.server_address[1], tls and tls[2])
+    if tls:
+        cert, key, name = tls
+        room = 53 - len(hub.url()) + len(name)  # what the page's QR code holds
+        if not re.fullmatch(r'[A-Za-z0-9.-]+', name) or len(name) > room:
+            raise SystemExit(f'phones: {name!r} is not a host name of at most {room} characters')
+        try:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, key)
+        except OSError as e:
+            raise SystemExit(f'phones: cannot use {cert} with {key}: {e}')
+        # The handshake waits for the connection's own thread: here, one silent
+        # client would keep everyone else out.
+        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    if tls:
+        # Join once as a phone would, to find a wrong name or an old certificate now.
+        client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client.load_verify_locations(cert)
+        client.verify_flags |= 0x80000  # VERIFY_X509_PARTIAL_CHAIN; Python 3.9 has no name for it
+        try:
+            with socket.create_connection(server.server_address, 5) as s, client.wrap_socket(s, server_hostname=name) as c:
+                hub.until = c.getpeercert()['notAfter']
+        except ssl.SSLCertVerificationError as e:
+            raise SystemExit(f'phones: {cert} does not work for {name}: {e.verify_message}')
     return hub
