@@ -94,6 +94,20 @@ test('a phone that leaves lets go and gets its Link back; a stage starts without
   expect(errors).toEqual([]);
 });
 
+test('?players=4 starts four Links without phones, and a phone that joins later moves its own', async ({ browser }) => {
+  await startStage('0-1&players=4');
+  await host.waitForTimeout(6000);
+  expect((await views()).map((v) => v[0])).toEqual([1, 1, 1, 1]);
+  const phones = [];
+  for (let i = 0; i < 2; i++) { phones.push(await join(browser)); await seated(phones[i], i); }
+  const before = await views();
+  await hold(phones[1], -0.4, 0);
+  await expect.poll(async () => (await views())[1][1]).toBeLessThan(before[1][1] - 20);
+  await lift(phones[1]);
+  await expect(phones[1].locator('#say')).toBeEmpty();
+  expect(errors).toEqual([]);
+});
+
 // A badly timed copy of the game's canvas is black. That shows at normal speed, hardly in fast mode.
 test('the picture does not flicker', async ({ browser }) => {
   const phone = await join(browser);
