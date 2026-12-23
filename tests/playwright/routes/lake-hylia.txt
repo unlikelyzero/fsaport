@@ -44,4 +44,80 @@ DL:5 D:4 .:45 DR:3 D:6 DL:7 D:11 DL:8 L:1 .:24 DR:2 D:5 DR:8 D:10 DR:4 D:2 .:29 
 .:36 R:14 UR:3 R:5 .:38 UR:4 R:2 U:5 UR:6 R:2 .:41 UR:3 R:3 UR:8 U:2 .:164 .+A:3 .:177 UL:1 U:6 R:5
 UR:4 R:3 .:101 UL:2 L:40 UL:18 L:10 UL:7 L:6 UL:7 L:6 UL:8 L:10 UL:5 U:1 .+CD:6 .:54 L+R:60 .:60
 R:10 .+R:8 .:12 L:3 .+R:8 .:20 L+B:3 .:8 L+B:3 .:45 .+Y:4 .:56 UL:6 L:40 UL:17 U:1 UL:8 U:5 UL:7
-U:6 UL:15 U:5 UL:4 U:5 .:61
+U:6 UL:15 U:5 UL:4 U:5 .:61 @1111,1104 U:6 .+R:8 .:30 settle R:4 .+R:8 .:40 @1095,1104 U:6 .+R:8
+.:20 L:4 .+R:8 .:40 @1079,1104 U:6 .+R:8 .:20 L:4 .+R:8 .:40 @1127,1104 U:6 .+R:8 .:20 R:4 .+R:8
+.:40 settle @1100,1090 U:60 .:60 settle U:20 .:4 R:120 .:60 say settle U:10 R:62 .:4 U:100 .:10
+settle @118,101 .+CD:6 .:54 R+R:60 .:60 L:4 .+R:8 .:60 say loose .:30 settle @190,106 D:60 .:60
+settle R:52 D:80 R:140 .:60 settle R:120 .:30 settle R:120 .:30 settle L:8 U:220 .:30 settle U:200
+.:20 settle loose D:70 .:4 R:140 .:60 settle R:120 .:30 R:120 .:30 L:8 U:220 .:30 settle U:200 .:20
+settle @1602,690 R:3 .+B:3 .:12 R:14 .+B:3 .:12 R:14 .+B:3 .:12 R:14 .+B:3 .:20 settle @1632,684
+U:40 .:90 say settle R:84 .:260 L:70 .:60 R:6 U:30 .:90 say settle @1612,564 R:4 .+B:3 .:14 R:6
+.+B:3 .:14 R:14 .+B:3 .:20 @1640,566 .:60 say @1664,556 U:30 .:90 say settle L:70 .:4 U:90 .:60
+settle L:30 .:120 settle .:160 R:43 .:60 settle .:300 U:80 .:60 say settle U:60 .:30 .:240 @1580,90
+@1808,56 U:30 .:90 say settle @248,340 U:60 .:20 @216,264 .:30 @264,264 .:30 @264,216 .:30 @216,216
+.:90 say settle posts:216,216,264,216,216,264,264,264 .:120 say together @248,380 D:85 .:90 say
+@1760,56 U:30 .:90 say settle @152,340 @152,300 .:30 U:120 .:20 settle @232,170 U:14 .+A:4 .:170
+say @248,172 U:14 .+A:4 .:170 say solo:p @312,202 .:60 solo:g @340,176 @424,176 solo:r @340,176
+@436,186 solo:b @340,176 @424,196 together .:120 @464,400 D:90 .:90 say settle cut:1944,140
+@1960,168 D:60 .:40 L:100 D:20 D:200 .:60 say settle D:75 .:4 R:80 .:60 settle R:18 .:2 D:40 .:120
+say settle D:14 DL:12 L:175 UL:90 U:210 .:90 say settle @464,40 @440,48 @392,50 .:30 L:14 .+CR:6
+.:54 D:330 .:20 settle loose @368,104 .:30 settle solo:g @376,76 L:25 .:60 solo:r @376,90 L:25 .:60
+solo:p @400,76 L:32 .:60 settle solo:b @376,106 L:25 .:100 settle .:900 settle .:60 .+Y:4 L:60 .:56
+settle together @48,172 .+CU:6 .:60 settle loose @80,176 D:50 .:120 say settle @56,384 U:12 .+A:4
+.:200 say @184,384 U:12 .+A:4 .:240 say settle together @80,300 U:50 .:120 say settle @48,90 U:90
+.:240 settle @1860,1096 L:3 L+B:3 .:16 L:16 .+B:3 .:16 L:16 .+B:3 .:16 L:20 .:4 .+A:4 .:170 settle
+collect:30? settle @1836,1096 L:10 .+R:8 .:50 .+R:8 .:50 @1768,1108 D:12 .:180 say settle R:4 L:46
+.+A:4 .:200 say settle R:28 .:4 settle U:14 R:24 U:95 .:10 L:230 .:20 settle U:170 .:120 say .:60
+settle L:120 .:20 settle @1260,1085 .+CR:6 .:50 U:12 D:2 U:3 swing:SLR1 loose .:60 settle
+collect:300 .:60 @1384,846 U:4 .+A:6 .:90 @1336,846 U:4 .+A:6 .:200 settle collect:80 together
+posts:1384,824,1336,824,1320,824,1304,824 .:20 settle D:14 L:62 .:4 settle solo:g D:20 R:44 .:10
+settle together @1352,850 U:16 .+A:4 .:240 say @1368,850 U:16 .+A:4 .:200 say settle @1190,845
+L:140 .:40 settle mow:SLR1 until:!SLR4 flank:SLR4 done .:30 collect:500 settle @560,1000 L:110 .:40
+@230,925 .+CR:6 .:60 U:10 .+B:4 .:12 .+B:4 .:12 .+B:4 .:12 .:60 .:300 say .:240 loose settle
+cut:2700,1704 cut:2590,1704 L:60 .:10 settle @2489,1844 @2407,1840 @2304,1840 .:10 settle L:200
+.:10 @1766,1865 .:20 settle .+CR:6 .:42 U:720 .:60 loose @1885,1657 @1892,1656 R:12 .+R:8 .:50 L:6
+.+R:8 .:50 @1920,1662 U:40 .:120 say @128,92 .+CU:6 .:180 loose @128,60 U:60 .:120 say @122,80 U:12
+.+A:4 .:240 say @128,180 D:60 .:120 say @128,320 D:60 .:120 say settle @1817,1649 @1817,1560 U:60
+.:20 settle fight:250 settle @1952,1354 R:3 .+A:6 .:120 settle say lift:KEY0 @1936,1290 U:40 .:180
+say @64,52 U:50 .:120 say settle @80,84 U:6 .+A:4 .:120 say settle @152,88 .+CD:6 .:54 R+R:60 .:60
+L:4 .+R:8 .:90 loose .:30 say @156,96 R:12 .+R:8 .:180 say .:30 R:8 .+R:8 .:290 say .:120 say
+settle @48,130 D:50 .:120 say settle @192,118 D:50 .:120 say settle @1812,1337 L:8 .+A:6 .:110
+settle collect:90 @1783,1337 .+CD:6 .:54 L+R:60 .:60 R:4 .+R:8 .:60 loose settle @1760,1316 D:50
+.:120 say settle D:90 .:30 L:25 D:40 .:55 L:100 .:20 L:100 .:20 L:60 U:65 .:55 L:28 .+B:6 .:146
+R:114 .:6 D:26 .:34 R:12 .+A:6 .:222 say L:11 .:9 U:80 .:80 say settle L:120 .:4 settle @1400,1460
+U:10 .+R:8 .:50 .+R:8 .:50 settle U:4 L:11 U:8 .+R:8 .:50 .+R:8 .:50 settle U:8 L:8 .+R:8 .:50
+.+R:8 .:50 settle L:18 .+R:8 .:50 .+R:8 .:50 @1344,1420 U:70 .:10 settle fight:150 settle
+@1344,1292 .+CU:6 .:180 settle loose D:24 .:4 collect:130 settle @1224,1262 .+CD:6 .:54 L+R:60 .:60
+R:4 .+R:8 .:60 loose settle fight:80 settle @1150,1240 @1104,1180 U:70 .:10 settle @1111,1104 U:6
+.+R:8 .:30 settle R:4 .+R:8 .:40 @1095,1104 U:6 .+R:8 .:20 L:4 .+R:8 .:40 @1079,1104 U:6 .+R:8 .:20
+L:4 .+R:8 .:40 @1127,1104 U:6 .+R:8 .:20 R:4 .+R:8 .:40 settle @1100,1090 U:60 .:60 settle U:20 .:4
+R:120 .:60 say settle U:10 R:62 .:4 U:100 .:10 settle @118,101 .+CD:6 .:54 R+R:60 .:60 L:4 .+R:8
+.:60 say loose .:30 settle @190,106 D:60 .:60 settle R:52 D:80 R:140 D:70 .:4 R:140 .:60 settle
+R:120 .:30 R:120 .:30 L:8 U:220 .:30 settle U:200 .:20 settle @1602,690 R:3 .+B:3 .:12 R:14 .+B:3
+.:12 R:14 .+B:3 .:12 R:14 .+B:3 .:20 settle @1632,684 U:40 .:90 say settle R:84 .:260 L:70 .:60 R:6
+U:30 .:90 say settle @1612,564 R:4 .+B:3 .:14 R:6 .+B:3 .:14 R:14 .+B:3 .:20 @1640,566 .:60 say
+@1664,556 U:30 .:90 say settle L:70 .:4 U:90 .:60 settle L:30 .:120 settle .:160 R:43 .:60 settle
+.:300 U:80 .:60 say settle U:60 .:30 .:240 @1580,90 @1808,56 U:30 .:90 say settle @248,340 U:60
+.:20 @216,264 .:30 @264,264 .:30 @264,216 .:30 @216,216 .:90 say settle
+posts:216,216,264,216,216,264,264,264 .:120 say together @248,380 D:85 .:90 say @1760,56 U:30 .:90
+say settle @152,340 @152,300 .:30 U:120 .:20 settle @232,170 U:14 .+A:4 .:170 say @248,172 U:14
+.+A:4 .:170 say solo:p @312,202 .:60 solo:g @340,176 @424,176 solo:r @340,176 @436,186 solo:b
+@340,176 @424,196 together .:120 @464,400 D:90 .:90 say settle cut:1944,140 @1960,168 D:60 .:40
+L:100 D:20 D:200 .:60 say settle D:75 .:4 R:80 .:60 settle R:18 .:2 D:40 .:120 say settle D:14
+DL:12 L:175 UL:90 U:210 .:90 say settle @464,40 @440,48 @392,50 .:30 L:14 .+CR:6 .:54 D:330 .:20
+settle loose @368,104 .:30 settle solo:g @376,76 L:25 .:60 solo:r @376,90 L:25 .:60 solo:p @400,76
+L:32 .:60 settle solo:b @376,106 L:25 .:100 settle .:900 settle .:60 .+Y:4 L:60 .:56 settle
+together @48,172 .+CU:6 .:60 settle loose @80,176 D:50 .:120 say settle @56,384 U:12 .+A:4 .:200
+say @184,384 U:12 .+A:4 .:240 say settle together @80,300 U:50 .:120 say settle @48,90 U:90 .:240
+settle @1860,1096 L:3 L+B:3 .:16 L:16 .+B:3 .:16 L:16 .+B:3 .:16 L:20 .:4 .+A:4 .:170 settle
+collect:60 settle @1836,1096 L:10 .+R:8 .:50 .+R:8 .:50 @1768,1108 D:12 .:180 say settle R:4 L:46
+.+A:4 .:200 say settle R:28 .:4 settle U:14 R:24 U:95 .:10 L:230 .:20 settle U:170 .:120 say .:60
+settle L:120 .:20 settle @1260,1085 .+CR:6 .:50 U:12 D:2 U:3 swing:SLR1 loose .:60 settle
+collect:300 .:60 @1384,846 U:4 .+A:6 .:90 @1336,846 U:4 .+A:6 .:200 settle collect:80 together
+posts:1384,824,1336,824,1320,824,1304,824 .:20 settle D:14 L:62 .:4 settle say settle @230,925? say
+settle @230,925? solo:g D:20 R:44 .:10 settle together @1352,850 U:16 .+A:4 .:240 say @1368,850
+U:16 .+A:4 .:200 say settle collect:200 settle @1190,845 L:140 .:40 settle mow:SLR1 until:!SLR4
+flank:SLR4 done .:30 collect:500 settle settle @230,925 .+CR:6 .:60 settle U:10 .+B:4 .:12 .+B:4
+.:12 .+B:4 .:12 .:60 R:24 .:4 U:3 .+B:4 .:12 .+B:4 .:12 .+B:4 .:20 L:90 .:4 U:3 .+B:4 .:12 .+B:4
+.:12 .+B:4 .:60 settle R:18 .:4 U:3 .+B:4 .:12 .+B:4 .:12 .+B:4 .:60 settle .:300 say .:240 say
+settle loose posts:208,896,240,896,272,896,304,896 .:300 settle

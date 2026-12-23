@@ -1,0 +1,13 @@
+settle R:60 RU:40 U:120 settle settle U:60 settle U:75 .:60 say settle settle .+CD:6 .:60 settle
+R:12 settle .+B:4 .:12 .+B:4 .:12 .+B:4 .:60 settle D:26 R:6 .:3 .+B:4 .:12 settle .+B:4 .:12 .+B:4
+.:90 settle .:300 say .:240 say settle loose posts:4560,160,4560,192,4560,224,4560,256? .:1 settle
+.:1 settle .:1 settle claws:TTAT settle together settle collect:400 settle @4248,500 U:120 .:60 say
+settle @4488,728? @4250,330 D:80 .:60 say settle @4488,728 D:60 .:60 say settle @4490,862? D:50
+swim:4430,1050? swim:4330,1130? swim:4264,1140? U:30 .+A:3 .:4 .:1 settle D:30 swim:4330,1130?
+swim:4430,1050? swim:4490,905? U:40 @4490,810? U:50 .:60 say settle .:146 R:12 RU:30 swim:4424,1046?
+swim:4488,960? U:240 .:20 say settle @4248,500 U:120 .:60 say settle @4508,200? .:200 settle
+@4256,520 U:120 .:60 say settle @4508,200 settle .+CD:6 .:60 settle R:12 .+B:4 .:12 .+B:4 .:12 .+B:4
+.:60 settle settle D:26 R:6 .:3 .+B:4 .:12 .+B:4 .:12 .+B:4 .:90 settle .:300 say .:240 say settle
+loose posts:4560,160,4560,192,4560,224,4560,256? .:400 settle loose solo:p R:6 .+B:3 .:40 settle
+.:500 settle .:300 @4540,298? R:8 .+B:3 .:30 settle .:500 say .:300 together settle R:120 .:60 say
+settle .:600 say .:300

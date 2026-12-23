@@ -1,0 +1,81 @@
+.:300 say settle @152,473 .+CD:6 .:54 R+R:60 .:60 L:4 .+R:8 .:60 loose settle @184,473 .+CD:6 .:54
+R+R:60 .:60 L:4 .+R:8 .:60 loose settle @208,484 D:70 .:20 settle .:1 settle fight:120 settle
+@320,574? D:6 .+R:8 .:50 .+R:8 .:50 @320,574 U:40 .:120 say settle @128,180 .+CU:6 .:54 U:140 .:20
+loose settle @200,212 U:8 .+R:8 .:90 say .:60 settle @204,122 U:34 .:4 @216,40 @128,44 U:4 .+A:6
+.:10 D:4 R:40 .:200 settle @128,42 U:50 .:120 say settle @104,60 U:12 .+A:4 .:200 say @136,60 U:12
+.+A:4 .:200 say settle @192,146 D:4 .+A:6 .:10 U:40 .:200 settle @192,146 D:60 .:120 say settle .:2
+settle fight:80 settle @420,740? settle .:2 settle @272,700 fight:70 settle @272,750? .:2 settle
+settle fight:90 settle @430,870? fight:90 settle @496,872? .:30 fight:90 settle .:2 settle @592,1000
+@616,1036 @648,1040 .:4 settle @716,1036 .:4 fight:60 settle @720,1030 settle U:10 .+R:8 .:50 D:3
+.+R:8 .:50 U:14 .+R:8 .:50 D:3 .+R:8 .:50 settle @720,940 @640,860 settle @684,826 R:3 .+B:3 .:12
+R:13 .+B:3 .:12 R:13 .+B:3 .:12 R:13 .+B:3 .:12 R:13 .+B:3 .:12 R:13 .+B:3 .:12 R:13 .+B:3 .:12 R:13
+.+B:3 .:12 R:13 .+B:3 .:12 R:13 .+B:3 .:12 settle @832,812 U:8 .+A:6 .:10 D:8 L:40 .:180 settle
+@832,808 U:50 .:120 say settle @90,360 L:3 .+B:3 .:12 @90,344 L:3 .+B:3 .:12 @90,328 L:3 .+B:3 .:12
+@90,312 L:3 .+B:3 .:12 settle @72,312 D:50 .:20 settle @168,360 R:3 .+B:3 .:12 @168,344 R:3 .+B:3
+.:12 @168,328 R:3 .+B:3 .:12 @168,312 R:3 .+B:3 .:12 @184,312 D:50 .:200 settle @128,300 U:120 .:20
+settle .:4 settle @128,48 U:4 .+A:6 .:10 D:70 .:200 settle @128,46 U:50 .:120 say settle @102,312
+R:3 .+B:3 .:14 settle solo:g @120,312 .:10 settle solo:r @48,308 D:50 .:120 say settle @48,128 L:8
+.+A:6 .:10 R:70 .:200 settle @44,128 L:60 .:120 say settle collect:200 settle @468,80 R:60 .:120 say
+settle @212,128 R:8 .+A:6 .:10 L:70 .:200 settle @212,128 R:60 .:120 say settle @138,344 L:3 .+B:3
+.:14 @120,344 .:120 settle together settle @160,294 @220,294 .:20 fight:40 settle .:4 settle settle
+@248,312 @248,430 settle @240,450 D:6 .+A:6 .:10 U:70 .:200 settle @240,450 D:60 .:120 say settle
+@880,944 @888,1010 .:30 settle settle D:10 .+B:4 .:16 settle D:14 .+B:4 .:16 D:16 .+B:4 .:16 R:8
+.+B:4 .:16 .:20 settle collect:80 settle settle @976,880 @1008,828? settle @1088,858 R:80 .:40
+settle @1390,920 @1424,978 D:3 settle .+B:3 .:20 settle @1424,976 D:4 .+R:8 .:50 .+R:8 .:50 settle
+solo:g D:8 settle .+R:20 D+R:10 .:4 .+R:8 .:40 settle together R:3 .+B:3 .:20 .+B:3 .:20 settle
+settle say settle @1405,992 .+R:8 .:50 settle R:12 .+R:4 .:6 R+R:20 .:40 settle .+R:4 .:30
+@1440,960? @1500,890 R:120 .:40 settle .:4 settle settle D:20 R:60 .:10 settle settle R:8 D:70 .:60
+settle settle L:40 D:60 .:10 settle D:16 R:20 .:20 settle .:75 settle D:16 R:20 .:20 .:40
+swim:206,150 swim:296,164 D+A:3 D:24 .:1 settle R+A:3 R:30 R+A:3 R:30 R+A:3 R:14 .:1 settle U+A:3
+U:30 U:8 R:14 U+A:3 U:30 U+A:3 U:30 .:1 settle U:60 .:1 settle R:60 .:120 say settle @192,84 U:50
+.:120 say settle @200,416 U:10 .+R:4 settle .:90 say settle @192,470 D:50 .:120 say settle @96,84
+U:50 .:120 say settle @120,340 @120,280 U:10 .:60 say settle .:120 say @120,340 @96,470 D:50 settle
+.:120 say settle @44,80 L:60 .:120 say settle L:70 .:30 settle D+A:3 settle D:30 L+A:3 L:32 L:36
+U:30 L:18 D+A:3 D:30 D:16 settle L+A:3 L:30 settle L+A:3 L:18 D:20 settle .:300 .:60 settle D:4 R:70
+U:60 .:10 .:1 settle .:1 settle .:1 settle .:1 settle .:1 settle L:18 .:10 .+CU:6 .:90 settle L:7
+U:7 .:120 settle loose .:10 snipe:ZORA,1792,1008? settle .:1 settle snipe:ZORA,1784,1004,28? .:20
+settle U:84 .:4 settle R:32 U:22 .:4 settle R:86 D:64 .:4 settle .:2 settle R:75 .:4 settle R:30 .:4
+settle @2030,900? settle @2104,975 D:120 .:10 settle R:122 U:62 .:4 settle U:3 .+A:54 .:6 .+A:54 .:6
+.+A:54 .:6 .+A:54 settle .:6 .+A:54 .:6 .+A:54 .:6 settle snipe:PEAC,2264,1044,24,12? settle
+collect:220 settle U:36 settle @2264,960 @2276,872 settle @2340,834 settle snipe:PEAC,2344,834,16,8?
+settle snipe:PEAC,2370,836,16,8? settle @2420,870 settle snipe:PEAC,2420,880,20,14? settle settle
+fight:90? settle @2424,896? snipe:RYRN,2424,900,16,8? settle .:1 settle .+CU:6 .:16 @2392,925
+@2392,1006? @2456,1006? @2456,930? @2392,930? settle loose U:30 settle .:2 settle
+snipe:LPLK,2410,884,16,4? settle snipe:LPLK,2440,900,24,8? settle collect:100 settle @2360,834
+@2270,900 @2250,1024 D:70 settle L:70 settle U:85 .:4 settle @2087,905? D:10 L:78 U:85 .:4 settle
+@2087,905 L:80 .:60 settle settle D:60 DL:120 .:2 settle L:40 .:30 settle UL:18 L:20 .:60 settle
+swim:290,150 swim:290,210 swim:425,212 swim:456,140 swim:456,90? U:60 settle R:60 .:120 say settle
+@192,84 U:50 .:120 say settle @200,416 U:10 .+R:4 .:90 say settle @192,470 D:50 settle .:120 say
+settle L:85 .:640 settle .:120 settle R:90 UR:30 .:2 settle U:110 R:80 .:4 settle R:90 .:60 settle
+@2104,975? .:1 settle @192,468 D:60 .:120 settle @60,80 L:75 .:120 settle L:85 .:640 settle .:120
+settle R:90 UR:30 .:2 settle settle U:110 R:80 .:4 settle R:90 .:60 settle @2104,975 D:120 .:10
+settle R:122 U:62 .:4 settle U:30 settle @2264,960 @2276,872 @2340,834 @2420,900 @2480,1000
+@2540,1036 R:30 .:90 say settle .:150 say @2712,990 U:26 U+B:3 .:14 U:8 R+B:3 settle .:14 R:14 D:24
+.:20 .:240 settle D:18 L:110 .:10 settle .:60 .:60 .:60 .:60 .:60 .:60 .:480 settle U:60 .:50 U:3
+U+B:3 .:14 U:6 settle U+B:3 .:14 cut:2636,922 cut:2636,848 cut:2680,848 cut:2680,866 D+B:3 .:12 D:20
+.:50 settle D:70 settle swim:100,372 swim:180,366 swim:196,338? settle .:1 settle U:30 L:10 U:10 .:4
+settle .:1 settle .:1 settle blast:BBMB U:40 .:50 settle cut:2768,858 cut:2776,918 cut:2792,918
+D+B:3 .:12 D:30 .:60 D:60 L:40 .:30 R:24 U:20 .:4 settle blast:BBMB U:40 .:50 cut:2857,920
+cut:2857,832 cut:2920,832 cut:2920,858 D+B:3 .:12 D:30 .:60 settle D:60 .:20 settle L:20 .:10 .+A:4
+.:16 R:16 U:6 R:8 U:26 .:200 D:50 L:60 .:4 L:10 U:20 .:2 L:30 .:10 settle blast:BBMB R:4 U:70 .:50
+settle cut:2944,914 D+B:3 .:12 .+CU:6 .:20 L:9 D:14 .:4 D+R:30 .+R:10 .:4 U+R:40 .:6 settle L:3
+.+R:4 .:40 loose .:4 R:6 D:40 .:60 settle .:30 D:200 .:10 D:100 settle R:60 swim:152,375? D:50
+settle .+A:4 .:30 R:27 .:60 .+A:4 .:200 say settle .:300 R:120 R:60 .:90 say settle cut:3190,936?
+cut:3240,936? cut:3272,936 .+B:3 .:12 R:16 .:60 say settle .:1 settle R:2 .+B:3 .:14 R:20 .:60 say
+settle .:60 say settle @184,137 D:140 settle settle .:4 settle L:120 settle swim:57,245? U:60 .:2
+settle R:70 .+A:4 .:200 settle say settle L:46 D:70 swim:100,270? swim:184,240? U:110 .:4 settle
+@108,137 U:100 .:50 settle settle R:10 cut:3320,885? cut:3424,885? settle cut:3432,984 D+B:3 .:12
+D:20 .:60 say settle .:1 settle .:1 settle D:150 settle .:1 settle .:1 settle @178,214 .+CD:6 .:54
+L:320 .:20 loose settle @48,306? D:30 .:60 .:1 settle .:1 settle @64,114 D:3 .+B:4 .:30 settle
+rush:SLR1 settle settle collect:300? settle @336,60? settle @344,188 settle @328,150? U:8 .+R:4 .:50
+.+R:4 settle .:40 settle @344,140? @376,88 cut:376,40? settle .:1 settle .:1 settle @336,44? L:3
+settle .+B:3 .:20 U:4 L:28 settle @336,40 U:30 .:60 settle settle U:50 settle settle @88,186 @92,206
+@148,206 @148,136 @92,136 @92,104 @48,104 @48,56 @168,62 U:4 .+A:4 settle .:200 say settle @208,58
+D:30 .:60 say settle @3566,920? R:40 .:60 .:1 settle .:1 settle settle .:60 say settle @3670,1018
+@3750,1016 settle guard:120 settle sortie:OKTA settle collect:200 settle @3840,960 .+CU:6 .:54
+settle U:4 .:90 say settle L:6 U:10 .:90 settle say settle loose @3816,894 U:5 .+A:4 .:200 say
+settle @3832,894 U:5 .+A:4 settle .:200 settle say settle @3848,894 U:5 .+A:4 .:200 say settle
+@3864,894 U:5 settle .+A:4 .:200 settle say settle @3848,904 U:14 .+A:4 .:60 settle .:140 say settle
+.:60 .:1 settle @3848,904 U:14 .+A:4 .:60 settle .:140 say settle @3816,904 U:14 settle .+A:4 .:60
+settle .:140 say settle @3985,936 settle @4016,856 U:6 .+A:4 .:90 settle settle say @4076,880 R:50
+.:60 say settle .:200 settle .:60 settle R:70 settle .:10 settle dive:440,580 settle .:1 settle

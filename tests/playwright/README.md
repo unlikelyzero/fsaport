@@ -61,10 +61,24 @@ stay within a level there, or start from `new_game.json` with `save: true`.
 | `nudge:x,y` | the last few steps, to the unit |
 | `cut:x,y` | straight there through bushes |
 | `swing:KIND` | swing on the spot until none of a kind is left: with the Links in a row, a wall soldiers run into |
+| `rush:KIND` or `rush:KIND,44` | run straight in and stay close, for one that stands off (`SLR3`, ball and chain). Best with one Link. The number is how near to go; wide ones (big `AMOS`) hurt to touch |
+| `volley` | Phantom Ganon: strike his ball back until he drops, then cut him |
 | `flank:KIND` | circle round one with a shield and cut it from behind (`SLR4`, soldiers) |
-| `until:KIND` or `until:x,y` … `done` | skip the words in between once one of that kind is there, or once there is a way there |
+| `until:KIND` or `until:x,y` … `done` | skip the words in between once one of that kind is there (`!KIND`: once none is left), or once there is a way there |
+| `settle` | wait for the next state dump. `live.mjs` records one wherever it waited, so a replay keeps the same clock |
+| `word?` | any word that may fail: the route goes on |
+| `posts:x,y,x,y,x,y,x,y` | each Link on his own spot, green first; one shoved off goes back |
+| `swim:x,y` | straight there in water, on top or under it |
+| `dive:440,580` | gather the gems on the sea bed, under water while the giant bomb goes off: its time from now, and from landing, in frames |
+| `blast:KIND` | in shelter, wait until a bomb of that kind has landed and gone off |
+| `sortie:KIND` | pink Octoroks: fight between volleys, take each volley on the shield |
+| `snipe:KIND,x,y` | from a small island, shoot foes in the water with the level 2 slingshot |
+| `claws:KIND` | Manhandla: each claw with the Link of its colour |
+| `race:x,y,x,y,…` | corner to corner against the clock |
 | `loose` | end a formation (Y, and B if that opened the menu) |
 | `where:MOZO` | every actor of a kind, with its life and setup value |
+| `poke:x,y` | put the Links there, to scout; not recorded, so follow it with a `load` |
+| `save:NAME` `load:NAME` | keep this moment in memory, go back to it (and the route with it): a retry takes seconds |
 | `blocked` | keys and controllers the watch window ignored, so that only the bot plays |
 | `quit` | close it (then it can be started again) |
 | `say` | read a message to its end |
@@ -110,19 +124,29 @@ The game dumps its state once a second. `Game.look()` asks for it now: `guard`,
 - `TFLR` trick floors open into the cellar. The actor is at the corner, not the middle.
 - `GOL2`, the barrier round the goal, wants a sword at full power (2000 Force Gems):
   strike its four posts, then one Link on each pad. Struck too early, it sends the
-  Links back to the start with their gems, for another lap.
+  Links back to the start with their gems, for another lap. In Hyrule Castle it is
+  four eyes; strike each.
+- The ball and chain (`SLR3`): arrows do nothing; each sword hit pulls the ball in.
+- `GENE` starts an ambush when crossed, and shuts the doors until its men are beaten.
+- `STBL`, the throne, wants all four in a column against its side.
+- Side-on rooms: climb ladders with up alone; drop into a `CNON`, wait, and steer in the
+  air. It fires about 5 seconds later.
+- Phantom Ganon slashes at a Link who stays near, and throws his ball at one further off.
 - A soldier troop's chief (`SLR4`) stands by until its men are beaten.
 - A fairy in reserve revives the Links once: wait, then A.
 - `WARP` doors say where they lead: `param & 15` is the kind, see `act_warp.cpp`.
 
 ## Not covered yet
 
-- Lake Hylia past the lake shore, and Hyrule Castle (0-3).
-- The cave past the coloured blocks. It has been played live to its goal with
-  `hearts`, not fairly: the recorded start reaches the plant room (`MOZO`) with half a
-  heart. That start is exact moves; it has to become commands.
-- The cave's goal wants 2000 Force Gems and one lap gave 1167. Short of that, the goal
-  sends the Links back near the start with their gems, all doors shut: play it twice.
+- Levels 2 to 8. `routes/wip/` has the runs in progress; no test plays them yet:
+  - The Coast (1-0): `the-coast.txt` is played, up to and with the dive for the gems on
+    the sea bed (six full hearts). `the-coast-rest.txt` is the way on to the goal,
+    from an earlier run that won; its timing may need new pauses.
+  - Village of the Blue Maiden (1-1): `village.txt` is played, up to the two Shadow
+    Links, with 1907 Force Gems. `village-rest.txt` leads on to the goal's posts (2256
+    to 2352,128). A pause of 7 frames before the first `chase:SLK2` won that fight.
+- A replay is exact as long as the bot's words do what they did when it was recorded:
+  add a new word rather than change an old one, or record the route again.
 - Lake Hylia once timed out in the opening (`new_game.json`, step 11) with three
   games running at once; it passes alone. The cause is not known.
 - Several players: `game.mjs` drives port 0 only. The harness can already connect
