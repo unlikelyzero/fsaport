@@ -77,6 +77,14 @@ export class Game {
     for (const k of move.keys) await this.page.keyboard.up(k);
   }
 
+  // The state as of now: slower than state(), for what moves fast.
+  async look() {
+    return JSON.parse(await this.page.evaluate(() => {
+      const at = Module._fsa_harness_look();
+      return new TextDecoder().decode(HEAPU8.slice(at, HEAPU8.indexOf(0, at)));
+    }));
+  }
+
   // The game's last state dump: one every 60 reads and at each scene change,
   // so up to 59 reads old (its "n" is the read it was taken at).
   async state() {

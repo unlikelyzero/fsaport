@@ -10,6 +10,20 @@ import fs from 'node:fs';
 const [port, base, opts, route] = [Number(process.argv[2]), process.argv[3], JSON.parse(process.argv[4]), process.argv[5]];
 const b = await chromium.launch({ channel: 'chrome', headless: !process.env.SHOW, args: ['--enable-unsafe-webgpu', '--mute-audio'] });
 const page = await (await b.newContext({ viewport: { width: 800, height: 600 }, baseURL: base })).newPage();
+// The bot has the pad to itself: real keys and controllers do nothing in the window.
+await page.addInitScript(() => {
+  window.blocked = {};
+  const real = navigator.getGamepads.bind(navigator);
+  navigator.getGamepads = () => { for (const p of real()) if (p) blocked[p.id] = 1; return []; };
+  for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => {
+    if (window.botKeys) return;
+    blocked[e.code] = (blocked[e.code] || 0) + 1; e.stopImmediatePropagation(); e.preventDefault();
+  }, true);
+});
+for (const t of ['down', 'up']) {
+  const press = page.keyboard[t].bind(page.keyboard);
+  page.keyboard[t] = async (k) => { await page.evaluate(() => { window.botKeys = true; }); await press(k); await page.evaluate(() => { window.botKeys = false; }); };
+}
 const g = new Game(page), bot = new Bot(g);
 await g.start(opts);
 const words = (t) => t.split(/\s+/).filter(Boolean);
@@ -50,6 +64,7 @@ http.createServer(async (q, res) => {
       if (w === 'quit') { res.end('bye\n'); await b.close(); process.exit(0); }
       else if (w === 'reload') { const { Bot: B } = await import('./bot.mjs?' + Date.now()); Object.setPrototypeOf(bot, B.prototype); }
       else if (w === 'all') all = true;
+      else if (w === 'blocked') out.push('blocked ' + await page.evaluate(() => JSON.stringify(window.blocked)));
       else if (w.startsWith('where:')) { await bot.sync(); out.push(w.slice(6) + ' ' + bot.s.actors.filter((a) => a.mActorId === w.slice(6)).map((a) => a.mPos.map(Math.round) + '/' + a.mLayer_0x4 + ' hp' + a.mLife + ' p' + a.mSpawnParam_0x90).join('  ')); }
       else if (w === 'shot') { await bot.sync(); await page.screenshot({ path: `${route}.png` }); }
       else if (w === 'map8') {
@@ -58,7 +73,7 @@ http.createServer(async (q, res) => {
       } else if (w === 'map') {
         await bot.sync(); const m = await bot.map(bot.me.mLayer_0x3b4), [px, py] = bot.me.mPos;
         out.push(`map ${m.x},${m.y} /16`, ...m.rows.filter((_, y) => y % 2 === 0).map((r, y) => [...r].filter((_, x) => x % 2 === 0).map((c, x) => Math.floor((px - m.x) / 16) === x && Math.floor((py - m.y) / 16) === y ? '@' : c).join('')));
-      } else { failed = await bot.run(w) === false; if (!failed) fs.appendFileSync(route, w + ' '); }
+      } else { failed = await bot.run(w) === false; if (failed) out.push('FAILED ' + w); else fs.appendFileSync(route, w + ' '); }
     }
     await bot.sync();
   } catch (e) { out.push('ERR ' + e.message.slice(0, 300)); }

@@ -2,7 +2,8 @@
 // its way on the game's own collision map, so nobody has to look at the screen.
 // Everything it does is moves; `log` keeps them, to replay as a route.
 const MSG = 'lbl_8053AD78->mWindows[0]->field_0x24';
-const FOES = /^(OKTA|PUKU|ZASL|NZMI|MOZO|KETH|SLK2)$/;
+// What a sword beats: soldiers are SLR1 to SLR4. The names are cases in tu_801F9484.cpp.
+const FOES = /^(OKTA|PUKU|ZASL|NZMI|MOZO|KETH|SLK2|SLR[1-4]|BEEE|FAGN|GDMN|HINO|MIRA|PEAC|POPO|RIVR|ROPE|STAL|TKTA|TNDR|WIZR|ZORA)$/;
 const LOOT = /^(RUPY|HART)$/;  // Force Gems, hearts
 const CELL = 8, N = 64;
 const LOOP = 16;  // looks at an unchanged scene (each at least a second of play) before a command gives up
@@ -45,12 +46,54 @@ export class Bot {
   }
   // One word of a route: a move, or a command (README.md). False when it fails.
   async run(word) {
+    const [name, kind] = word.split(':');
+    if (name === 'done') { this.until?.pop(); return true; }
+    if (name === 'until') { (this.until ??= []).push(kind); return true; }
+    if (await this.reached() || await this.attempt(word) !== false) return true;
+    // Failed: because the stage is won, or what `until` waits for came, or Link fell?
+    this.s = await this.game.look();
+    if (!this.me) {  // won: on to the map; lost: game over
+      this.won = this.s.globals['gGameRoot_8053AAF8->field_0x4c'] === 6;
+      this.notes.push(this.won ? 'the stage is won' : 'game over');
+      return this.won;
+    }
+    if (await this.reached()) return true;
+    return this.me.mLife_0xbfc <= 0 && await this.revive() && await this.attempt(word) !== false;
+  }
+  async attempt(word) {
     this.seen = new Map();
     try { return await this.command(word); } catch (e) {
-      if (!(e instanceof Loop)) throw e;
+      // With no Links on the stage any more, a move breaks off anywhere: `run` sorts it out.
+      if (!(e instanceof Loop) && this.s?.players && (await this.game.look()).players) throw e;
       this.notes.push(`${word}: ${e.message}`);
       return false;
     } finally { this.seen = null; }
+  }
+  // `until:KIND ... done` skips the rest of those words once one of that kind is
+  // around, `until:x,y ... done` once there is a way there. They nest.
+  async reached() {
+    if (!this.until?.length || !this.s) return false;
+    const s = await this.game.look(), me = s.players?.[this.who];
+    if (!me) return false;
+    for (const what of this.until) {
+      if (!/^\d/.test(what)) { if (s.actors.some((a) => a.mActorId === what && a.mLayer_0x4 === me.mLayer_0x3b4)) return true; continue; }
+      const m = await this.map(me.mLayer_0x3b4), cell = ([x, y]) => [Math.floor((x - m.x) / CELL), Math.floor((y - m.y) / CELL)];
+      if (findPath((x, y) => m.rows[y]?.[x] !== '.', cell(me.mPos), cell(what.split(',').map(Number))).length) return true;
+    }
+    return false;
+  }
+  // The game gets the Links up again if they carry a fairy.
+  async revive() {
+    for (let i = 0; i < 12; i++) {
+      await this.do('.+A:3', '.:117');
+      this.s = await this.game.look();
+      if (this.me?.mLife_0xbfc > 0 && !this.me.mState_0x1240) {
+        this.life = this.me.mLife_0xbfc; this.who = 0;
+        this.notes.push('up again with a fairy');
+        return true;
+      }
+    }
+    return false;
   }
   async command(word) {
     // A route may open with bare moves, timed from the start; look only after them.
@@ -61,18 +104,27 @@ export class Bot {
     if (name === 'solo') return this.solo('grbp'.indexOf(arg));
     if (name === 'fight') return this.fight(at[0] || 70);
     if (name === 'burn') return this.fight(at[0] || 70, 12, true);
+    if (name === 'shove') return this.shove(...at);
+    if (name === 'nudge') return this.nudge(...at);
+    if (name === 'swing') return this.swing(arg);
+    if (name === 'flank') return this.flank(arg);
+    if (name === 'cut') return this.cut(...at);
+    if (name === 'guard') return this.guard(at[0] || 4);
+    if (name === 'mow') return this.mow(arg);
     if (name === 'chase') return this.chase(arg);
+    if (name === 'carry') return this.carry(...at);
     if (name === 'lift') return this.lift(arg);
     if (name === 'swat') return this.swat(...at.map((n) => n || undefined));
     if (name === 'hunt') return this.hunt(at[0] || 8);
     if (name === 'collect') return this.collect(at[0] || 160);
-    if (name === 'together' || name === 'say') return this[name]();
+    if (name === 'together' || name === 'say' || name === 'loose') return this[name]();
     return this.do(word);
   }
   // A whole route (routes/*.txt).
   async play(route) {
-    for (const word of route.trim().split(/\s+/)) {
-      if (await this.run(word) === false) throw new Error(`${word} failed: ${this.notes.join('; ')}`);
+    for (const [i, word] of route.trim().split(/\s+/).entries()) {
+      if (this.won) break;
+      if (await this.run(word) === false) throw new Error(`word ${i}, ${word}, failed: ${this.notes.slice(-25).join('; ')}`);
     }
     if (!this.s) await this.align();
     return this.sync();
@@ -89,6 +141,13 @@ export class Bot {
   watch() {
     const me = this.s.players?.[this.who];
     if (!me || !this.seen) return;
+    // Note each hit; a Link who is down cannot go on.
+    if (this.life > me.mLife_0xbfc) {
+      const by = this.s.actors.filter((a) => a.mLayer_0x4 === me.mLayer_0x3b4).sort((a, b) => Math.hypot(a.mPos[0] - me.mPos[0], a.mPos[1] - me.mPos[1]) - Math.hypot(b.mPos[0] - me.mPos[0], b.mPos[1] - me.mPos[1])).slice(0, 3).map((a) => a.mActorId);
+      this.notes.push(`hit at ${me.mPos.slice(0, 2).map(Math.round)}: life ${this.life} > ${me.mLife_0xbfc}, near ${by}`);
+    }
+    this.life = me.mLife_0xbfc;
+    if (this.life <= 0) throw new Loop('Link is down');
     const near = this.s.actors.filter((a) => a.mLayer_0x4 === me.mLayer_0x3b4);
     const spot = me.mPos.slice(0, 2).map((v) => Math.round(v / 16) * 16);
     const key = [spot, me.mLayer_0x3b4, near.filter((a) => FOES.test(a.mActorId)).map((a) => [a.mLife, ...a.mPos.slice(0, 2).map((v) => Math.round(v / 16))]), near.filter((a) => LOOT.test(a.mActorId)).length].join();
@@ -104,7 +163,7 @@ export class Bot {
     return this.sync();
   }
   // The Link being steered: green with the others behind him, or one alone (solo).
-  get me() { return this.s.players[this.who ?? 0]; }
+  get me() { return this.s.players?.[this.who ?? 0]; }
   // X steers one Link alone, green first; each further tap is the next one's turn.
   async solo(who) {
     if (this.s.players[0].field_0x120c !== 4) await this.together();
@@ -168,11 +227,50 @@ export class Bot {
     this.notes.push('cannot lift ' + kind);
     return false;
   }
+  // Carry the key somewhere, picking it up again each time it is knocked away.
+  async carry(tx, ty) {
+    for (let i = 0; i < 40; i++) {
+      if (!await this.lift('KEY0')) return false;
+      const [px, py] = this.me.mPos;
+      if (Math.hypot(tx - px, ty - py) < 8) return true;
+      await this.walk(tx, ty, 1);
+    }
+    this.notes.push(`cannot carry the key to ${tx},${ty}`);
+    return false;
+  }
   foes(range = 130) {
     const [px, py] = this.me.mPos;
     return this.s.actors.filter((a) => FOES.test(a.mActorId) && a.mLayer_0x4 === this.me.mLayer_0x3b4)
       .map((a) => [a.mPos[0] - px, a.mPos[1] - py])
       .filter(([x, y]) => Math.max(Math.abs(x), Math.abs(y)) < range).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+  }
+  // Push the big block (BLCK) nearest to tx,ty along its row or column until it is there,
+  // side by side: two Links for one 32 wide, four for 64.
+  async shove(tx, ty) {
+    for (let i = 0; i < 6; i++) {
+      await this.sync();
+      const far = (a) => Math.hypot(a.mPos[0] - tx, a.mPos[1] - ty);
+      const b = this.s.actors.filter((a) => a.mActorId === 'BLCK' && (Math.abs(a.mPos[0] - tx) < 2 || Math.abs(a.mPos[1] - ty) < 2)).sort((m, n) => far(m) - far(n))[0];
+      if (!b) break;
+      if (far(b) < 2) return true;
+      const [x, y] = b.mPos, down = Math.abs(x - tx) < 2, wide = (b.mSpawnParam_0x90 & 15) === 11 ? 32 : 16;
+      const sign = Math.sign(down ? ty - y : tx - x);
+      if (down) await this.walk(x - wide + 8, y - 27 * sign); else await this.walk(x - 34 * sign, y - 8);
+      if (!down) {  // exactly level, so that the second one fits below
+        await this.sync();
+        const off = Math.round((y - 9 - this.me.mPos[1]) / 1.5);
+        if (off) await this.do((off > 0 ? 'D:' : 'U:') + Math.abs(off));
+      }
+      await this.do('.:20', down ? '.+CR:6' : '.+CD:6', '.:54', (down ? (sign > 0 ? 'D' : 'U') : (sign > 0 ? 'R' : 'L')) + ':120', '.:20');
+      await this.loose();
+    }
+    this.notes.push(`cannot shove a block to ${tx},${ty}`);
+    return false;
+  }
+  // Out of a formation. Y opens its menu instead when there was none: B closes that.
+  async loose() {
+    await this.do('.+Y:4', '.:56'); await this.sync();
+    if (this.s.actors.some((a) => a.mActorId === 'FORM')) await this.do('.+B:4', '.:56');
   }
   async say() {
     for (let i = 0; i < 40; i++) {
@@ -229,21 +327,152 @@ export class Bot {
     }
     this.notes.push('foes left');
   }
-  // Run down one that flees, keeping out of bomb blasts, until it is gone.
-  async chase(kind, rounds = 60) {
-    for (let k = 0; k < rounds; k++) {
-      await this.sync();
+  // Swing on the spot until no more of a kind come: in a row (C-stick right) the
+  // four swords make a wall that a troop of soldiers runs into.
+  async swing(kind) {
+    for (let i = 0; i < 120; i++) {
+      await this.do('.+B:3', '.:11');
+      this.s = await this.game.look();
+      if (!this.s.players) return false;
+      if (!this.s.actors.some((a) => a.mActorId === kind && a.mLayer_0x4 === this.me.mLayer_0x3b4)) return true;
+    }
+    this.notes.push(kind + ' left');
+    return false;
+  }
+  // Beat one with a shield (SLR4): circle round to its back, outside its reach, then
+  // step in and cut. It turns only now and then (mDir: 0 right, 1 left, 2 down, 3 up).
+  async flank(kind, looks = 900) {
+    const m = await this.map(this.me.mLayer_0x3b4);
+    const open = (x, y) => m.rows[Math.floor((y - m.y) / CELL)]?.[Math.floor((x - m.x) / CELL)] === '.';
+    const WAYS = [['R', 1, 0], ['L', -1, 0], ['D', 0, 1], ['U', 0, -1], ['DR', .7, .7], ['DL', -.7, .7], ['UR', .7, -.7], ['UL', -.7, -.7]];
+    let last, own, was = [0, 0];
+    for (let k = 0; k < looks; k++) {
+      this.s = await this.game.look();
       if (this.s.globals[MSG]) { await this.say(); continue; }
-      const [px, py] = this.me.mPos, here = this.s.actors.filter((a) => a.mLayer_0x4 === this.me.mLayer_0x3b4);
-      const foe = here.find((a) => a.mActorId === kind);
-      if (!foe) return true;
-      const x = foe.mPos[0] - px, y = foe.mPos[1] - py, across = Math.abs(x) > Math.abs(y), off = across ? y : x;
-      const bomb = here.find((a) => /BOMB/.test(a.mActorId) && Math.hypot(a.mPos[0] - px, a.mPos[1] - py) < 48);
+      if (this.me.mLife_0xbfc <= 0) { this.notes.push('Link is down'); return false; }
+      const foe = this.s.actors.filter((a) => a.mActorId === kind && a.mLife < 10000).sort((a, b) => a.mLife - b.mLife)[0];
+      if (!foe) { this.notes.push(`${kind} ${last === undefined ? 'is not here' : 'beaten after ' + k + ' looks'}`); return last !== undefined; }
+      if (foe.mLife !== last) this.notes.push(`${kind} life ${last = foe.mLife}, look ${k}, own ${this.me.mLife_0xbfc}`);
+      const [px, py] = this.me.mPos, [fx, fy] = foe.mPos, [bx, by] = [[-1, 0], [1, 0], [0, -1], [0, 1]][foe.mDir_0x98];
+      const x = px - fx, y = py - fy, behind = x * bx + y * by, aside = Math.abs(x * by) + Math.abs(y * bx);
+      // He stands still to draw his sword: the time to run round him.
+      const drawing = Math.hypot(fx - was[0], fy - was[1]) < .5;
+      was = [fx, fy];
+      if (own > this.me.mLife_0xbfc) this.notes.push(`hit in look ${k}, ${Math.round(behind)} behind, ${Math.round(aside)} aside, drawing ${drawing}`);
+      own = this.me.mLife_0xbfc;
+      if (behind > 6 && aside < 14 && behind < 30) {
+        await this.do((bx > 0 ? 'L' : bx < 0 ? 'R' : by > 0 ? 'U' : 'D') + ':1', '.+B:3', '.:7');
+        continue;
+      }
+      // Where to: his back; round him by the corner next to it while he is in the way.
+      const at = Math.atan2(y, x), back = Math.atan2(by, bx);
+      let turn = back - at; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      const near = Math.abs(turn) < .5, a = at + (near ? turn : Math.sign(turn) * .6), d = near ? 22 : drawing ? 48 : 72;
+      const out = Math.hypot(x, y) < 20;  // touching him: away first
+      const gx = out ? fx + x * 9 + bx * 20 : fx + Math.cos(a) * d, gy = out ? fy + y * 9 + by * 20 : fy + Math.sin(a) * d;
+      const [way] = WAYS.filter(([, dx, dy]) => open(px + dx * 9, py + dy * 9))
+        .sort((p, q) => Math.hypot(px + p[1] * 9 - gx, py + p[2] * 9 - gy) - Math.hypot(px + q[1] * 9 - gx, py + q[2] * 9 - gy))[0] ?? ['.'];
+      await this.do(way + ':5');
+    }
+    this.notes.push(`${kind} left`);
+    return false;
+  }
+  // Straight along the longer way to x,y, cutting the bushes in between.
+  async cut(tx, ty) {
+    let best = Infinity, stuck = 0;
+    while (stuck < 6) {
+      this.s = await this.game.look();
+      if (this.s.globals[MSG]) { await this.say(); continue; }
+      const [px, py] = this.me.mPos, x = tx - px, y = ty - py, far = Math.max(Math.abs(x), Math.abs(y));
+      if (far < 6) return true;
+      if (far < best - 3) { best = far; stuck = 0; } else stuck++;
+      // First into line, then on.
+      const across = Math.abs(x) > Math.abs(y), off = across ? y : x;
+      if (Math.abs(off) > 4) await this.do((across ? (off > 0 ? 'D' : 'U') : (off > 0 ? 'R' : 'L')) + ':' + Math.ceil(Math.abs(off) / 1.5));
       const d = across ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
-      if (bomb) await this.do((bomb.mPos[0] > px ? 'L' : 'R') + ':30');
-      else if (Math.hypot(x, y) < 40) for (let i = 0; i < 3; i++) await this.do(d + '+B:3', '.:9');
-      else if (Math.abs(off) < 12) await this.do(d + ':3', '.+A:6', '.:10', d + ':20');
-      else await this.walk(foe.mPos[0] - Math.sign(x) * 20, foe.mPos[1], 1);
+      await this.do(d + ':2', '.+B:3', '.:12', d + ':' + Math.min(12, Math.ceil(far / 1.5)));
+    }
+    this.notes.push(`cannot cut through to ${tx},${ty}`);
+    return false;
+  }
+  // The last few steps, to the unit: `walk` stops within 5, too far off to aim.
+  // The first read of a tap only turns him.
+  async nudge(tx, ty) {
+    for (let i = 0; i < 8; i++) {
+      this.s = await this.game.look();
+      const [px, py] = this.me.mPos, x = Math.round((tx - px) / 1.5), y = Math.round((ty - py) / 1.5);
+      if (!x && !y) return true;
+      await this.do(...(x ? [(x > 0 ? 'R:' : 'L:') + (Math.abs(x) + 1), '.:2'] : []), ...(y ? [(y > 0 ? 'D:' : 'U:') + (Math.abs(y) + 1)] : []), '.:4');
+    }
+    this.notes.push(`cannot nudge to ${tx},${ty}`);
+    return false;
+  }
+  // Stand still and cut what comes within reach, until nothing has for `quiet` looks.
+  // Swings carry him a little, so he goes back to his spot after each fight: a
+  // long one used to end on a trick floor.
+  async guard(quiet = 4, reach = 44) {
+    await this.sync();
+    const [hx, hy] = this.me.mPos;
+    for (let idle = 0, k = 0; idle < quiet * 5 && k < 900; k++) {
+      this.s = await this.game.look();
+      if (this.me.mLife_0xbfc <= 0) { this.notes.push('Link is down'); return; }
+      const foe = this.foes(80)[0];
+      if (!foe || Math.hypot(...foe) > reach) {
+        const [px, py] = this.me.mPos;
+        if (Math.hypot(px - hx, py - hy) > 8) await this.walk(hx, hy, 2);
+        idle++; await this.do('.:4'); continue;
+      }
+      idle = 0;
+      const [x, y] = foe, d = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
+      await this.do(d + ':1', '.+B:3', '.:7');
+    }
+  }
+  // Beat every one of a kind that comes to Link (MOZO hop at him): step near the
+  // closest, then let them come.
+  async mow(kind, limit = 30) {
+    for (let i = 0; i < limit; i++) {
+      await this.guard(1);
+      const [px, py] = this.me.mPos, far = ([x, y]) => Math.hypot(x - px, y - py);
+      const all = this.s.actors.filter((a) => a.mActorId === kind && a.mLayer_0x4 === this.me.mLayer_0x3b4).map((a) => a.mPos).sort((a, b) => far(a) - far(b));
+      if (!all.length) return true;
+      const [x, y] = all[0], k = 42 / far(all[0]);
+      if (k < 1) await this.walk(x + (px - x) * k, y + (py - y) * k, 1);
+    }
+    this.notes.push(kind + ' left');
+    return false;
+  }
+  // Run down one that flees, keeping out of bomb blasts, until it is gone. Looks
+  // again every few steps: it is somewhere else a second later. A Shadow Link of a
+  // colour is hurt only by the Link of that colour, which the state does not tell:
+  // when one's swings do nothing, the next one tries.
+  async chase(kind, looks = 1500) {
+    let last, tries = 0;
+    for (let k = 0; k < looks; k++) {
+      this.s = await this.game.look();
+      if (this.s.globals[MSG]) { await this.say(); continue; }
+      const me = this.me, [px, py] = me.mPos, here = this.s.actors.filter((a) => a.mLayer_0x4 === me.mLayer_0x3b4);
+      if (me.mLife_0xbfc <= 0) { this.notes.push('Link is down'); return false; }
+      const foe = here.find((a) => a.mActorId === kind);
+      if (!foe && this.who) await this.together();
+      if (!foe) { this.notes.push(`${kind} ${last === undefined ? 'is not here' : 'beaten after ' + k + ' looks'}`); return last !== undefined; }
+      if (foe.mLife !== last) { this.notes.push(`${kind} life ${last = foe.mLife}, look ${k}, ${'grbp'[this.who]}`); tries = 0; }
+      if (tries >= 6) { tries = 0; await this.sync(); if (!await this.solo((this.who + 1) % 4)) return false; continue; }
+      const x = foe.mPos[0] - px, y = foe.mPos[1] - py, across = Math.abs(x) > Math.abs(y), off = across ? y : x;
+      const d = across ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
+      const bomb = here.find((a) => /^(HBMB|BOMB)$/.test(a.mActorId) && Math.hypot(a.mPos[0] - px, a.mPos[1] - py) < 56);
+      if (bomb) await this.do((bomb.mPos[1] > py ? 'U' : 'D') + (bomb.mPos[0] > px ? 'L' : 'R') + ':12');
+      else if (Math.hypot(x, y) < 34) { tries++; await this.do(d + '+B:3', '.:7'); }
+      else if (Math.abs(off) < 10 && Math.hypot(x, y) < 150) await this.do(d + ':2', '.+A:4', '.:8', d + ':6');
+      else if (Math.hypot(x, y) < 90) await this.do((y > 6 ? 'D' : y < -6 ? 'U' : '') + (x > 6 ? 'R' : x < -6 ? 'L' : '') + ':8');
+      else {
+        await this.sync();
+        // Up on a ledge there is no way to him: line up below and shoot.
+        const quiet = this.notes.length;
+        for (const down of [0, 64, 80, 96, 112, 128]) {
+          if (await this.walk(foe.mPos[0], foe.mPos[1] + down, 1) || !/^no path/.test(this.notes.at(-1))) break;
+          this.notes.length = quiet;
+        }
+      }
     }
     this.notes.push(kind + ' is left');
     return false;
@@ -252,23 +481,27 @@ export class Bot {
   // until fewer than `leave` are left on the screen.
   async swat(rounds = 60, leave = 1) {
     await this.sync();
-    const home = this.me.mPos.slice(0, 2);
-    for (let k = 0; k < rounds; k++) {
-      if (k) await this.sync();
+    const [, hy] = this.me.mPos;
+    let life = this.me.mLife_0xbfc, count = 0, since = 0;
+    for (let k = 0; k < rounds * 12 && k - since < 150; k++) {  // no use shooting at what it cannot hit
+      this.s = await this.game.look();
+      const [px, py] = this.me.mPos, now = this.me.mLife_0xbfc;
+      if (now < life) this.notes.push(`hit at ${px | 0},${py | 0}: life ${life} > ${now}`);
+      life = now;
+      if (life <= 0) { this.notes.push('Link is down'); return false; }
       const foes = this.foes(1000);
       if (foes.length < leave) return;
-      const [px, py] = this.me.mPos, [x, y] = foes[0], across = Math.abs(x) > Math.abs(y);
-      if (Math.hypot(x, y) < 50) {
-        const d = across ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
-        for (let i = 0; i < 4; i++) await this.do(d + '+B:3', '.:12');
-      } else if (Math.abs(py - home[1]) > 8) {
-        if (!await this.walk(px, home[1])) await this.do((py > home[1] ? 'U' : 'D') + ':20');
-      } else {
-        // Step under (or over) the one nearest in line, then shoot.
-        const [fx, fy] = foes.reduce((m, f) => Math.abs(f[0]) < Math.abs(m[0]) ? f : m);
-        if (Math.abs(fx) > 6) await this.walk(px + fx, home[1]);
-        await this.do((fy > 0 ? 'D' : 'U') + ':2', '.+A:6', '.:22');
-      }
+      if (foes.length !== count) { count = foes.length; since = k; }
+      const [x, y] = foes[0], near = Math.hypot(x, y);
+      const d = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'R' : 'L') : (y > 0 ? 'D' : 'U');
+      if (near < 40) { await this.do(d + ':1', '.+B:3', '.:7'); continue; }
+      // Swings carry him forward: step back before the next ones wake.
+      if (Math.abs(py - hy) > 6) { await this.do((py > hy ? 'U' : 'D') + ':4'); continue; }
+      if (near < 72) { await this.do('.:3'); continue; }
+      // Step under (or over) the one nearest in line, then shoot.
+      const [fx, fy] = foes.reduce((m, f) => Math.abs(f[0]) < Math.abs(m[0]) ? f : m);
+      if (Math.abs(fx) > 6) await this.do((fx > 0 ? 'R' : 'L') + ':' + Math.min(10, Math.ceil(Math.abs(fx) / 1.5)));
+      else await this.do((fy > 0 ? 'D' : 'U') + ':2', '.+A:6', '.:14');
     }
     this.notes.push(`${this.foes(1000).length} foes left`);
   }
@@ -284,6 +517,11 @@ export class Bot {
       await this.sync();
       if (this.s.globals[MSG]) { await this.say(); continue; }
       if (this.s.actors.some((a) => /ZASL|NZMI/.test(a.mActorId)) && this.foes(40).length) { await this.fight(60, 4); await this.sync(); }
+      if (!this.guarding && this.s.actors.some((a) => /SLR[1-4]/.test(a.mActorId)) && this.foes(70).length) {
+        this.guarding = true;  // guard walks back to its spot itself
+        try { await this.guard(2, 40); } finally { this.guarding = false; }
+        await this.sync();
+      }
       const [px, py] = this.me.mPos;
       if (Math.hypot(tx - px, ty - py) < 5) return true;
       const m = await this.map(this.me.mLayer_0x3b4);
@@ -292,14 +530,21 @@ export class Bot {
       const fires = this.s.actors.filter((a) => a.mActorId === 'FLME').map((a) => cell(...a.mPos));
       const blocks = this.s.actors.filter((a) => a.mActorId === 'BCK2').map((a) => cell(a.mPos[0] - 4, a.mPos[1] - 4));
       // Trick floors drop whoever steps on them; the actor stands at the middle.
-      const traps = this.s.actors.filter((a) => a.mActorId === 'TFLR' && a.mLayer_0x4 === this.me.mLayer_0x3b4).map((a) => cell(...a.mPos))
-        .filter(([fx, fy]) => m.rows.slice(fy - 4, fy + 4).reduce((n, r) => n + [...r.slice(fx - 4, fx + 4)].filter((c) => c === '#').length, 0) < 12);  // open ones show as walls
-      const solid = (x, y) => m.rows[y]?.[x] !== '.' || traps.some(([fx, fy]) => Math.abs(fx - x) < 5 && Math.abs(fy - y) < 5) || blocks.some(([bx, by]) => (x === bx || x === bx + 1) && (y === by || y === by + 1)) || fires.some(([fx, fy]) => Math.hypot(fx - x, fy - y) < 8);
+      // Open ones show as walls, 64 square with the actor at the corner: keep off their edges.
+      const floors = this.s.actors.filter((a) => a.mActorId === 'TFLR' && a.mLayer_0x4 === this.me.mLayer_0x3b4).map((a) => cell(...a.mPos));
+      const edge = (x, y) => floors.some(([fx, fy]) => m.rows[fy + 3]?.slice(fx, fx + 8) === '########' && x >= fx - 1 && x <= fx + 8 && y >= fy - 1 && y <= fy + 8);
+      const traps = floors.filter(([fx, fy]) => m.rows.slice(fy - 4, fy + 4).reduce((n, r) => n + [...r.slice(fx - 4, fx + 4)].filter((c) => c === '#').length, 0) < 12);
+      const solid = (x, y) => m.rows[y]?.[x] !== '.' || edge(x, y) || traps.some(([fx, fy]) => Math.abs(fx - x) < 5 && Math.abs(fy - y) < 5) || blocks.some(([bx, by]) => (x === bx || x === bx + 1) && (y === by || y === by + 1)) ;
+      // Plants stand still and hurt to touch.
+      const plants = this.s.actors.filter((a) => a.mActorId === 'MOZO' && a.mLayer_0x4 === this.me.mLayer_0x3b4).map((a) => a.mPos);
+      const thorny = (x, y) => plants.some(([ax, ay]) => Math.hypot(m.x + x * CELL + 4 - ax, m.y + y * CELL + 4 - ay) < 22);
+      const hot = (x, y) => fires.some(([fx, fy]) => Math.hypot(fx - x, fy - y) < 8);
       // Link is about two cells wide: his cell and the one on either side.
       // Only where that finds no way, any gap he is in the middle of.
-      const blocked = (wide) => (x, y) => !(x === to[0] && y === to[1]) && (learned.has(x + ',' + y) || solid(x, y) || (wide && (solid(x - 1, y) || solid(x + 1, y))));
+      const blocked = (wide, fire = true) => (x, y) => !(x === to[0] && y === to[1]) && (learned.has(x + ',' + y) || solid(x, y) || thorny(x, y) || (fire && hot(x, y)) || (wide && (solid(x - 1, y) || solid(x + 1, y))));
       let path = findPath(blocked(true), from, to);
       if (!path.length) path = findPath(blocked(false), from, to);
+      if (!path.length) path = findPath(blocked(false, false), from, to);  // a ring of flames is still listed once it is out
       if (!path.length) { this.notes.push(`no path to ${tx},${ty} from ${px | 0},${py | 0}`); return false; }
       if (path.length > 4 && Math.hypot(tx - px, ty - py) < 10) return true;  // a long way round for a few pixels: near enough
       const pts = path.slice(1, -1).map(([x, y]) => [m.x + x * CELL + 4, m.y + y * CELL + 4]).concat([[tx, ty]]);

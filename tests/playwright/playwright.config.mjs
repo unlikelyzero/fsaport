@@ -20,6 +20,7 @@ export default defineConfig({
     channel: 'chrome',
     viewport: { width: 800, height: 600 },
     headless: !watch,
+    screenshot: 'only-on-failure',
     launchOptions: { args: ['--enable-unsafe-webgpu', watch ? '--autoplay-policy=no-user-gesture-required' : '--mute-audio'] },
   },
   webServer: {

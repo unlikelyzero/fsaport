@@ -52,9 +52,20 @@ stay within a level there, or start from `new_game.json` with `save: true`.
 | `solo:r` `together` | steer one Link alone (g r b p) / call the others back |
 | `burn[:RANGE]` | `fight` with the lantern |
 | `swat[:ROUNDS]` | hold this spot: sword for what flies in, the held item for what stays away |
-| `chase:KIND` | run down one that flees (`SLK2`, Shadow Link), clear of its bombs |
+| `guard[:QUIET]` | stand still and cut what comes near, back on the spot after each fight |
+| `mow:KIND` | step near the closest of a kind, `guard`, and on until none is left (`MOZO`, `KETH`) |
+| `chase:KIND` | run down one that flees (`SLK2`, Shadow Link), clear of its bombs, trying each Link until one hurts it |
 | `lift:KIND` | pick up the nearest one of a kind (`KEY0`) |
+| `carry:x,y` | carry the key there, picking it up again when it is knocked away |
+| `shove:x,y` | push the nearest big block (`BLCK`) there, with as many Links as it takes |
+| `nudge:x,y` | the last few steps, to the unit |
+| `cut:x,y` | straight there through bushes |
+| `swing:KIND` | swing on the spot until none of a kind is left: with the Links in a row, a wall soldiers run into |
+| `flank:KIND` | circle round one with a shield and cut it from behind (`SLR4`, soldiers) |
+| `until:KIND` or `until:x,y` … `done` | skip the words in between once one of that kind is there, or once there is a way there |
+| `loose` | end a formation (Y, and B if that opened the menu) |
 | `where:MOZO` | every actor of a kind, with its life and setup value |
+| `blocked` | keys and controllers the watch window ignored, so that only the bot plays |
 | `quit` | close it (then it can be started again) |
 | `say` | read a message to its end |
 | `all` `map` `map8` `shot` | every actor / collision, 16 or 8 units a cell / screenshot at ROUTE.png |
@@ -68,7 +79,11 @@ to watch.
 
 A command that keeps finding Link in the same spot with nothing changed around him
 (16 looks) stops with "going in circles near X,Y": it fails the test, or stops
-the live game's replay there.
+the live game's replay there. Each hit Link takes is noted, with what was near.
+A Link who falls gets up if he holds a fairy, and the route goes on. It ends when the stage is won.
+
+The game dumps its state once a second. `Game.look()` asks for it now: `guard`,
+`swat` and `chase` use it, since bats and Shadow Link are elsewhere a second later.
 
 ## How the game plays
 
@@ -89,6 +104,15 @@ the live game's replay there.
 - Y opens the formation menu when the Links are already together; B closes it.
 - An arrow shot through a lit torch lights the unlit one behind it.
 - `PSWK` levers: all four in a column (C-stick down), grab with R, hold D+R long.
+- Shadow Link (`SLK2`) takes any Link's hits in his first round. Then he has a colour,
+  and only that Link hurts him; another's touch sends him off, or a round back.
+- Bats (`KETH`) sleep until a Link is 60 away: shoot them from further off.
+- `TFLR` trick floors open into the cellar. The actor is at the corner, not the middle.
+- `GOL2`, the barrier round the goal, wants a sword at full power (2000 Force Gems):
+  strike its four posts, then one Link on each pad. Struck too early, it sends the
+  Links back to the start with their gems, for another lap.
+- A soldier troop's chief (`SLR4`) stands by until its men are beaten.
+- A fairy in reserve revives the Links once: wait, then A.
 - `WARP` doors say where they lead: `param & 15` is the kind, see `act_warp.cpp`.
 
 ## Not covered yet

@@ -382,6 +382,11 @@ EMSCRIPTEN_KEEPALIVE void fsa_harness_script(const double* data, int len) {
 
 EMSCRIPTEN_KEEPALIVE int fsa_is_idle() { return platform_is_idle() ? 1 : 0; }
 // Not instrumented: diag_fntrace.cpp reads it from inside the entry hook.
+// The state right now, for a test that holds the game between two reads.
+EMSCRIPTEN_KEEPALIVE const char* fsa_harness_look() {
+  HostAllocScope host;
+  return fsa_harness_state(g_state, sizeof(g_state), g_reads, "look") < 0 ? "" : g_state;
+}
 __attribute__((no_instrument_function)) EMSCRIPTEN_KEEPALIVE u32 fsa_harness_reads() { return g_reads; }
 
 }  // extern "C"
