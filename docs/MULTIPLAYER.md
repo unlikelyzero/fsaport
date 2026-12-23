@@ -232,11 +232,10 @@ screenshots in `logs/multiplayer/`):
   arrive, are acknowledged and decompress to their stated sizes; records of
   kinds 5/6/7/8/9/13 flow every frame, 12/16/24/26 words long per GBA count
   (`fsaGba.dump()`). (verified)
-- **The game takes 2, 3 and 4 players**: the player-count menu shows the GBAs
-  (`menu-four-gbas.png`); `mp_N_stage_1_0.json` picks N players and enters
+- **The game takes 2, 3 and 4 players**: the player-count menu shows the GBAs; `mp_N_stage_1_0.json` picks N players and enters
   stage 1-0 with `mPlayerMask` 0x33 / 0x77 / 0xFF (runs
   `20261125-213454-1r19idk1`, `-213904-t6fyt177`, `-212642-dzvoe6o6`); the HUD
-  shows N players (`stage-1-0-two-players.png`, `stage-1-0-four-players.png`).
+  shows N players.
 - **Each GBA drives its own player**: in the four-player run each pad's step
   moves only that player (state stream, run `20261125-211910-ow6x5zz9`): pad 0
   right x 40→127, pad 1 down y 488→544, pad 2 left (to the wall), pad 3 up
@@ -249,7 +248,7 @@ screenshots in `logs/multiplayer/`):
   (the three new state globals stripped; `-213033-9es96hno` vs
   `-213358-n78k6jgk`).
 - **The data is right**: the OBJ tiles the game sends render as the GBA's
-  sprites (Link, hearts, rupees, the font: `gba-obj-tiles.png`).
+  sprites (Link, hearts, rupees, the font).
 
 Since verified ("GBA screen"): sub-area views (kind-5 records with `mValid`
 set, the room files 0x0600C000 / 0x0600E000), with
@@ -342,23 +341,18 @@ p)` on demand; `tools/gba_shots.py console.log DIR` writes them as PNGs. A shot
 compares the GameCube panel with the native screen **of the same frame** (the
 hook keeps the native rendering of each frame it draws).
 
-![the page: both players in rooms, each panel native | GameCube](multiplayer/gba-screen-panel-both.png)
-
 ### A and B side by side (same frames)
 
 `mp_2_stage_1_2_rooms.json`, `?gba=2&gbaview=both&gbashots=1`, run
-`20261125-230416-qw10sern`. Each picture: native | GameCube | difference
-(magenta: a channel differs by more than 24).
+`20261125-230416-qw10sern`. A pixel differs when a
+channel is more than 24 apart.
 
-Cave (player 1, layer 12; read 1491; 10.3 % of pixels differ):
-![cave](multiplayer/gba-cave-native-gc-diff.png)
+Cave (player 1, layer 12; read 1491; 10.3 % of pixels differ).
 
-House (player 2, layer 9; read 2440; 17.0 % differ):
-![house](multiplayer/gba-house-native-gc-diff.png)
+House (player 2, layer 9; read 2440; 17.0 % differ).
 
 Overworld (player 2 at the start, read 1357): the GameCube draws nothing; the
-native screen is the backdrop (what the client shows here is not known):
-![overworld](multiplayer/gba-overworld-native.png)
+native screen is the backdrop (what the client shows here is not known).
 
 - **Structure matches**: the same room, layers, objects (pots, stools, bed,
   fire place), the same sprites at the same places, the player's Link with
@@ -398,7 +392,7 @@ native screen is the backdrop (what the client shows here is not known):
 ### A port bug found on the way (fixed): the player vanished from GBA views
 
 With the views working, neither showed the player's own Link in a room, and
-neither did single player's TV window (`sp-tv-gba-window-before-fix.png`).
+neither did single player's TV window.
 `cls_804AA8B8::fn_80306A94` places mark `fn_802340A0(i)` for each player `i`;
 `fn_802340A0` (`tu_8022AD64.cpp`) has no return for an inactive player: the
 original returns `r3` unchanged, i.e. `player` (the decomp notes this,
@@ -406,9 +400,7 @@ original returns `r3` unchanged, i.e. `player` (the decomp notes this,
 every inactive player's hidden mark overwrote mark 0. Fixed under `FSA_PORT`
 (`return player;`). It is reached only by the record builder (records,
 the TV's GBA-style windows), so game state is unchanged (the comparisons
-above are with the fix). Single player's cave window now shows Link:
-
-![single player: the TV's GBA window, fixed](multiplayer/sp-tv-gba-window-fixed.png)
+above are with the fix). Single player's cave window now shows Link.
 
 ### (C) Decompiling the client
 
@@ -736,8 +728,6 @@ GameCube renderer of that player's GBA record (approach B, exact for rooms;
 the game shows the room on the TV itself, so no panel. With `?gba=N`'s panel
 (fsa_gba.js) on, that panel shows the views instead.
 
-![two players in rooms: P1 in the cave, P2 in the house, beside the picture](multiplayer/coop-rooms-panels.png)
-
 ### Verified
 
 Build of this branch, `tools/serve.py --diag logs/diag-coop` (run directories
@@ -753,22 +743,18 @@ Xvfb and Chromium.
   P4 joins (0xFF), walks on pad 3; P2-P4 leave at once (0x11, single player,
   the four Links fall in behind P1 as it walks). No controller window, no
   stall; the HUD switches between the single-player layout and the player
-  corners (`coop-hud-three-players.png`, below). The same script twice: sync 117/117,
+  corners. The same script twice: sync 117/117,
   state 113/113 identical (`-075151-y9svq1og` vs `-075214-snqkm8ds`).
 - **Rooms** (`coop_stage_1_2_rooms.json`, paced, 1600 x 900, run
   `20261126-075244-uv2d75cd`): single-player
   1-2 (a level where absent Links are switched off: Link 1 is activated at its
   start position), P2 drops in, P1 walks into the cave (layer 12), P2 into the
-  house (layer 9); both room views beside the picture (the picture above);
+  house (layer 9); both room views beside the picture;
   P2 leaves inside the house (Link 1 switched off again, single player).
 - **Live devices** (no harness; `?stage=1-0`; three fake Gamepad API pads
   injected through CDP, `navigator.getGamepads` replaced): pad 1 plays P1;
   pad 2's Start makes it P2, pad 3's Start P3; pad 2 held Back -> P2 leaves;
-  pad 2's Start again -> P2. The roster follows each step
-  (`coop-live-roster.png`, below).
-
-  ![three players joined mid-stage: the HUD's player corners](multiplayer/coop-hud-three-players.png)
-  ![live: three gamepads, the roster at the top right](multiplayer/coop-live-roster.png)
+  pad 2's Start again -> P2. The roster follows each step.
 - **Joining before the menus** (`coop_menu_2_stage_1_0.json`): the menu
   offers and takes 2 players, stage 1-0 with mask 0x33.
 - **Nobody joins = unchanged**: `stage_1_0.json` (`fast=1`, `nosave=1`) on

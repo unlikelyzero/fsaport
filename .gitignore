@@ -7,3 +7,6 @@
 # Port diagnostics output (tools/serve.py --diag logs/diag)
 /logs/
 __pycache__/
+
+# Screenshots: no pictures of the game in the repo.
+*.png
