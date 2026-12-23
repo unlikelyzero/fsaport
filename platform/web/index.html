@@ -468,6 +468,7 @@
     // emscripten's own loader then aborts the page.
     instantiateWasm(imports, receive) {
       (async () => {
+        const t0 = performance.now();
         for (let attempt = 1; ; attempt++) {
           try {
             const r = await fetch('fsa.wasm', { cache: attempt > 1 ? 'reload' : 'default', credentials: 'same-origin' });
@@ -478,6 +479,13 @@
             } else {
               result = await WebAssembly.instantiate(await r.arrayBuffer(), imports);
             }
+            // Which build a stack's code offsets belong to (docs/PORTING.md).
+            const [bid] = WebAssembly.Module.customSections(result.module, 'build_id');
+            if (bid) {
+              Module.fsaBuild = Array.from(new Uint8Array(bid, 1), (b) => b.toString(16).padStart(2, '0')).join('');
+              log('[page] build ' + Module.fsaBuild);
+            }
+            performance.measure('fsa:startup.wasm', { start: t0, end: performance.now() });
             receive(result.instance, result.module);
             return;
           } catch (e) {
@@ -521,6 +529,7 @@
     if (started) return;
     started = true;
     if (discAbort) discAbort.abort();
+    const t0 = performance.now();
     statusEl.textContent = 'Reading the disc…';
     discErrEl.hidden = true;
     try {
@@ -536,12 +545,14 @@
       started = false;
       return;
     }
+    performance.measure('fsa:startup.disc', { start: t0, end: performance.now() });
     document.body.classList.add('running');
     fit();
     statusEl.textContent = 'Starting…';
     await runtimeReady;
     statusEl.textContent = 'Running';
     Module.fsaDisc = traceDisc(disc);
+    if (window.fsaOtel) fsaOtel.disc(Module.fsaDisc);  // ?otel=1 (docs/OBSERVABILITY.md)
     if (discQuery.get('discrecord') === '1') recordDiscBlocks(Module.fsaDisc);
     await Module.fsaSaveInit();
     // ?stage=S or ?stage=S-L: skip the menus and start in stage S, level L.
@@ -555,7 +566,7 @@
     if (Module.fsaCoopInit) Module.fsaCoopInit();  // local co-op: devices -> players, drop in / out (docs/MULTIPLAYER.md)
     if (Module.fsaFntraceInit) await Module.fsaFntraceInit();  // ?trace=URL (FSA_DIAG builds; docs/DIAGNOSTICS.md)
     Module.fsaClock.start();
-    try { await Module.callMain([]); } catch (e) { log('main: ' + e + '\n' + (e.stack || '')); statusEl.textContent = 'Crashed: ' + e; }
+    try { await Module.callMain([]); } catch (e) { window.fsaOtel?.crash(e); log('main: ' + e + '\n' + (e.stack || '')); statusEl.textContent = 'Crashed: ' + e; }
   }
   // ?iso=URL: the disc from a server. By default (?disc=smart) the blocks in
   // disc-manifest.json (the ones the game read to boot, through the menus and
@@ -954,6 +965,7 @@
 <script src="touch.js"></script>
 <script src="phones.js"></script>
 <script src="gputrace.js"></script>
+<script src="otel.js"></script>
 <script src="fsa.js"></script>
 </body>
 </html>

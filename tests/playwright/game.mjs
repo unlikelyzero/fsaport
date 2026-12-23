@@ -34,13 +34,14 @@ export class Game {
 
   // Load the page, run a harness script to its end (docs/HARNESS.md), then
   // take over the pad with the game paused.
-  async start({ script, stage, save, hearts } = {}) {
+  async start({ script, stage, save, hearts, otel } = {}) {
     this.hearts = hearts;  // keep them full (fsa_test_heal)
     const q = new URLSearchParams({ iso: 'local.iso', coop: '0' });  // co-op reads its devices by the clock, not by the read
     if (!process.env.WATCH) q.set('fast', '1');
     if (!save) q.set('nosave', '1');
     if (script) q.set('script', script);
     if (stage) q.set('stage', stage);
+    if (otel) q.set('otel', '1');  // measure it: metrics()
     await this.page.goto('/?' + q);
     await this.page.waitForFunction(() => window.Module?.fsaClock?.next > 0, null, { timeout: 60_000 });
     await this.page.evaluate((scripted) => {
@@ -76,6 +77,9 @@ export class Game {
     }), { ...move, hearts: this.hearts });
     for (const k of move.keys) await this.page.keyboard.up(k);
   }
+
+  // What the page measured so far, as OTLP/JSON (docs/OBSERVABILITY.md), for a test's report.
+  async metrics() { return JSON.stringify(await this.page.evaluate(() => window.fsaOtel?.metrics())); }
 
   // The state as of now: slower than state(), for what moves fast.
   async look() {

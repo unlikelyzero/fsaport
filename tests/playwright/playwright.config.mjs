@@ -13,7 +13,7 @@ export default defineConfig({
   projects: [
     { name: 'fast', testMatch: 'fast.spec.mjs' },
     { name: 'legit', testMatch: 'legit.spec.mjs' },
-    { name: 'parts', testMatch: /(bot|coop|coop-game|phones)\.spec\.mjs/ },
+    { name: 'parts', testMatch: /(bot|coop|coop-game|phones|otel)\.spec\.mjs/ },
   ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,

@@ -9,13 +9,16 @@
 // display's refresh rate, plus setTimeout for alarms between retraces.
 Module.fsaSched = {
   waiters: new Map(),
+  suspends: 0,  // for telemetry (platform/web/otel.js)
   switchTo(from, to, start) {
+    this.suspends++;
     return new Promise((resolve) => {
       this.waiters.set(from, resolve);
       queueMicrotask(() => this.resume(to, start));
     });
   },
   idle(from) {
+    this.suspends++;
     queueMicrotask(() => { Module.fsaClock.armTimer(); Module.fsaClock.idle(); });
     return new Promise((resolve) => this.waiters.set(from, resolve));
   },
