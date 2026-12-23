@@ -1,20 +1,29 @@
 # Phones as Game Boy Advances: design plan
 
-**Status: step 1 works, with a picture.** `tools/serve.py --phones` lets up to
-four phones join by QR code, each as a controller with a Game Boy Advance's
-buttons and a cropped live picture of its own Link. Works on a real phone;
+**Status: steps 1, 2 and 4 work.** `tools/serve.py --phones` lets up to
+four phones join by QR code, each with a Game Boy Advance's buttons and a live
+picture of its own Link. Step 1 was tried on a real phone, the rest was not yet;
 `tests/playwright/phones.spec.mjs` plays it with four phone pages.
 
-- Phones 2 to 4 join when a stage starts (`GameRoot::createModeScreen`): the
-  menus allow several players only with linked GBAs, which is step 2.
-- A phone that leaves lets go of its buttons. Its Link stands still until the
-  next stage; unplugging it would stop the game for everyone.
+- A phone is a device on the co-op list, like a gamepad (`fsa_coop.js`;
+  docs/MULTIPLAYER.md, "Local co-op"). It joins at once, in the menus or in the
+  middle of a stage, and the list says which player it is: player 1 if nobody has
+  played yet, else the next free one. × in the list makes it follow player 1;
+  Start on the phone takes a free Link again. The relay only numbers the phones.
+- With two or more players everyone is a linked GBA to the game, on
+  `platform/gba_link.cpp`. A player alone is a controller, as before.
+- In a house or cave the phone shows its player's own GBA screen (the Mac draws
+  it, `gba_gcview.cpp`; sent as JPEG, option B below), and the TV shows no corner view.
+- A phone that leaves lets go of its buttons. After 10 seconds its Link follows
+  another player; the phone gets the next free Link when it comes back.
+- `?players=4` (or `?coop=4`) starts with four Links before the phones are in.
+- `?coop=0`, and a harness script, turn phones off too.
 - The D-pad walks. Four buttons in a block: A item, B sword, R lifts, L gathers
   the Links, and L with a direction makes a formation. Select is the GameCube's X.
 
 - Plain `http` unless given a certificate: see "HTTPS" below.
 
-The rest is the plan; steps 2 to 5 are not built. "Checked" means read in this
+The rest is the plan as it was written before that; step 5 is not built. "Checked" means read in this
 repo's code; "estimate" and "to test" mean what they say.
 
 ## Goal

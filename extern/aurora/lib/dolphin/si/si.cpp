@@ -5,8 +5,6 @@
 
 #include <SDL3/SDL_power.h>
 
-extern "C" bool fsa_phone_plugged(int port);  // platform/input.cpp (fsaport change)
-
 // fsaport (deluxe): the port's GBA link (platform/gba_link.cpp) answers for the
 // ports it has a GBA plugged into (SI_GBA); 0 = not one of them.
 extern "C" uint32_t (*aurora_si_probe_hook)(int32_t chan);
@@ -21,9 +19,6 @@ uint32_t SIProbe(int32_t chan) {
   }
   auto* const controller = aurora::input::get_controller_for_player(chan);
   if (controller == nullptr) {
-    if (fsa_phone_plugged(chan)) {
-      return SI_GC_CONTROLLER;
-    }
     // A port with keyboard bindings is a controller to PADRead, so it must be
     // one to SIProbe too: games that probe before reading (FSA's GBA client
     // does) otherwise drop the keyboard's input. (fsaport change)

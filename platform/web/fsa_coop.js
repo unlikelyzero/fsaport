@@ -13,6 +13,7 @@
 //             (fsa_pads.js; docs/MULTIPLAYER.md "Controllers"): face buttons,
 //             Start, RB / LB = Z, analog triggers = L / R (click at full
 //             press), d-pad, left stick, right stick = C stick.
+//             Phones (phones.js) are devices too, and join as they connect.
 //   follow    a device nobody has joined drives player 1. One person with any
 //             device plays exactly as before.
 //   join      Start or Guide on a gamepad that is not the one player 1 is
@@ -42,7 +43,9 @@
 //   ?rumble=0      no rumble (also the roster's Rumble toggle, remembered)
 //   ?padtest=1     the controller test panel open at start (roster: Pads)
 //   ?padface= ?deadzone= ?padjoin=   gamepad options (fsa_pads.js)
-//   window.fsaCoop  state(), join(dev|null), leave(slot), assign(dev, slot), devices(),
+//   ?players=N      the same as ?coop=N
+//   window.fsaCoop  phone(n, pad)  a phone's whole pad, or null when it has gone (phones.js)
+//                   state(), join(dev|null), leave(slot), assign(dev, slot), devices(),
 //                   rumble(on?), motors(), padtest(on?)
 //
 // Off by default in harness runs (?script= / ?inputs=: the script drives the
@@ -78,7 +81,7 @@ Module.fsaCoopInit = function () {
   const LEAVE_KEY = { kbA: 'Backquote', kbB: 'Backspace' };
 
   // --- Devices ------------------------------------------------------------------
-  // id -> { id, kind: 'kbA'|'kbB'|'touch'|'pad', name, slot (-1 = follows P1),
+  // id -> { id, kind: 'kbA'|'kbB'|'touch'|'pad'|'phone', name, slot (-1 = follows P1),
   //         st: {buttons, sx, sy, cx, cy, tl, tr}, prevStart, startSwallow,
   //         leaveSince, lostAt, last (time of the latest input) }
   const devs = new Map();
@@ -101,7 +104,7 @@ Module.fsaCoopInit = function () {
   const slots = new Array(SLOTS).fill(null);
   let joined = 1;  // mask of slots the game has (bit 0 always)
   let p1Recent = null;  // the following device player 1 used last
-  const startN = Math.max(1, Math.min(SLOTS, Number(q.get('coop')) || 1));
+  const startN = Math.max(1, Math.min(SLOTS, Number(q.get('coop') || q.get('players')) || 1));
   for (let s = 1; s < startN; s++) joined |= 1 << s;
 
   // Keyboard state.
@@ -289,7 +292,7 @@ Module.fsaCoopInit = function () {
         // Join: set B's Start, or Start on a gamepad / the touch pad once some
         // other device is player 1's (the first device anyone uses is P1's).
         const p1Dev = slots[0] || p1Recent;
-        if (d.kind === 'kbB' || ((d.kind === 'pad' || d.kind === 'touch') && p1Dev && p1Dev !== d.id)) join(d);
+        if (d.kind === 'kbB' || ((d.kind === 'pad' || d.kind === 'touch' || d.kind === 'phone') && p1Dev && p1Dev !== d.id)) join(d);
       }
       if (active(st) || (d.lg && (d.lg.guide || d.lg.back))) {
         d.last = t;
@@ -333,6 +336,20 @@ Module.fsaCoopInit = function () {
     devs.delete(d.id);
     log(`${d.name} disconnected`);
     roster();
+  }
+  // A phone joins as it connects: as player 1 if nobody has played yet, else as the
+  // next free player; with none free it follows P1, like any device. Returns its player.
+  function phone(n, st) {
+    const id = 'phone' + n;
+    let d = devs.get(id);
+    if (!st) { if (d) padGone(d); return -1; }
+    if (!d) {
+      const first = !slots[0] && !p1Recent;
+      d = device(id, 'phone', 'Phone ' + (n + 1));
+      join(d, first ? 0 : undefined);
+    }
+    d.st = st;
+    return Math.max(d.slot, 0);
   }
   let padSeen = false;
   addEventListener('gamepadconnected', (e) => {
@@ -599,9 +616,10 @@ Module.fsaCoopInit = function () {
       tag.textContent = 'P' + (p + 1);
       el.append(c, tag);
       document.body.append(el);
-      return { el, ctx: c.getContext('2d'), img: new ImageData(240, 160), shown: false };
+      return { el, canvas: c, ctx: c.getContext('2d'), img: new ImageData(240, 160), shown: false, live: false };
     });
     let gcMask = -1;
+    const onPhone = (p) => devs.get(slots[p])?.kind === 'phone';  // it shows the room itself
     function inRoom(p) {
       if (!Module._fsa_gba_link_info(p, info)) return false;
       if (!new Uint32Array(HEAPU8.buffer, info, 1)[0]) return false;  // no GBA in that port
@@ -644,18 +662,19 @@ Module.fsaCoopInit = function () {
       const want = vmode === 'gc' ? list.reduce((m, p) => m | (1 << p), 0) : 0;
       if (want !== gcMask) { gcMask = want; Module._fsa_gba_gcview(want); }
       for (let p = 0; p < 4; p++) {
-        const pane = panes[p], on = list.includes(p);
-        if (on !== pane.shown) { pane.shown = on; pane.el.style.display = on ? 'block' : 'none'; }
+        const pane = panes[p], on = pane.live = list.includes(p), show = on && !onPhone(p);
+        if (show !== pane.shown) { pane.shown = show; pane.el.style.display = show ? 'block' : 'none'; }
         if (!on) continue;
         let ptr = vmode === 'gc' ? Module._fsa_gba_gcview_pixels(p, serial) : 0;
         if (!ptr) ptr = Module._fsa_gba_render(p);
         pane.img.data.set(HEAPU8.subarray(ptr, ptr + 240 * 160 * 4));
         pane.ctx.putImageData(pane.img, 0, 0);
       }
-      if (list.length) layout(list);
+      const here = list.filter((p) => !onPhone(p));
+      if (here.length) layout(here);
     }
     setInterval(draw, 50);
-    window.fsaCoopViews = { mode: (m) => { if (m) vmode = m; return vmode; } };
+    window.fsaCoopViews = { room: (p) => (panes[p].live ? panes[p].canvas : null), mode: (m) => { if (m) vmode = m; return vmode; } };
   }
 
   window.fsaCoop = {
@@ -667,6 +686,7 @@ Module.fsaCoopInit = function () {
     leave,
     assign,
     request,
+    phone,
     poll,
     rumble: (on) => (on === undefined ? rumbleOn : setRumble(on)),
     motors: () => ({ motor: motor.slice(), calls: rumbleCalls }),

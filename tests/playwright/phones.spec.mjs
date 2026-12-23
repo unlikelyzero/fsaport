@@ -1,5 +1,5 @@
-// Phones as controllers (docs/PHONE_GBA.md): phone pages on this machine join
-// the game and each moves its own Link.
+// Phones (docs/PHONE_GBA.md): phone pages on this machine join the game, on the
+// co-op list like any device, and each moves its own Link.
 import { test, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -14,6 +14,7 @@ async function join(browser) {
   await page.goto(url);
   return page;
 }
+const ready = (page) => expect(page.locator('#say')).toHaveText('Waiting for the game…');   // in, before the game runs
 const seated = (page, n) => expect(page.locator('body')).toHaveClass('p' + n);
 // Put a finger on the pad at (dx, dy) from its middle, or lift it.
 async function hold(page, dx, dy) {
@@ -29,6 +30,12 @@ const views = () => host.evaluate(() => [0, 1, 2, 3].map((p) => {
   const at = Module._fsa_phone_view(p) >> 2;
   return [...HEAP32.subarray(at, at + 5)];
 }));
+// The game's state (docs/HARNESS.md), {} before it runs.
+const look = () => host.evaluate(() => {
+  if (!window.Module?.fsaCoopOn) return {};
+  const from = Module._fsa_harness_look();
+  return JSON.parse(new TextDecoder().decode(HEAPU8.slice(from, HEAPU8.indexOf(0, from))) || '{}');
+});
 async function startStage(stage, fast = 1) {
   await host.goto(`/?iso=local.iso&nosave=1&fast=${fast}&stage=${stage}`);
   await expect.poll(async () => (await host.evaluate(() => !!window.Module?.calledRun)) && (await views())[0][0], { timeout: 60_000 }).toBe(1);
@@ -47,11 +54,12 @@ test.afterEach(async ({ browser }) => { for (const c of browser.contexts()) if (
 
 test('four phones each move their own Link and see their own part of the picture', async ({ browser }) => {
   const phones = [];
-  for (let i = 0; i < 4; i++) { phones.push(await join(browser)); await seated(phones[i], i); }
-  await expect((await join(browser)).locator('#say')).toContainText('Four players');
+  for (let i = 0; i < 4; i++) { phones.push(await join(browser)); await ready(phones[i]); }
+  await expect((await join(browser)).locator('#say')).toContainText('Four phones');
 
   await startStage('0-1');
   await host.waitForTimeout(6000);                     // the stage's opening
+  for (const [i, p] of phones.entries()) await seated(p, i);
   const before = await views();
   expect(before.map((v) => v[0])).toEqual([1, 1, 1, 1]);
   await hold(phones[0], 0.4, 0);                       // green right, red left
@@ -72,22 +80,21 @@ test('four phones each move their own Link and see their own part of the picture
   expect(errors).toEqual([]);
 });
 
-test('a phone that leaves lets go and gets its Link back; a stage starts without it', async ({ browser }) => {
+test('a phone that joins mid-stage plays at once, keeps its Link over a reload, and gives it up when it stays away', async ({ browser }) => {
+  await startStage('0-1');
+  await host.waitForTimeout(6000);
+  const kinds = async () => (await views()).map((v) => v[0]);
   const phones = [];
   for (let i = 0; i < 3; i++) { phones.push(await join(browser)); await seated(phones[i], i); }
+  await expect.poll(kinds).toEqual([1, 1, 1, 0]);
   const row = host.locator('#phonespanel li').nth(1);
+  await host.locator('#phones').click();
   await hold(phones[1], 0.4, 0);
   await phones[1].reload();
   await seated(phones[1], 1);
-  await expect(row).toContainText('playing');
+  await expect(row).toContainText('Red');
 
-  await phones[1].close();                             // players 1 and 3 are left
-  await expect(row).toContainText('waiting');
-  await expect(row).toContainText('free', { timeout: 15_000 });
-  await startStage('0-1');
-  await host.waitForTimeout(6000);
   const before = await views();
-  expect(before.map((v) => v[0])).toEqual([1, 1, 1, 0]);
   await hold(phones[2], 0, 0.4);
   await expect.poll(async () => (await views())[2][2]).not.toBe(before[2][2]);
   await phones[2].close();                             // let go: it stops
@@ -95,6 +102,119 @@ test('a phone that leaves lets go and gets its Link back; a stage starts without
   const stopped = (await views())[2];
   await host.waitForTimeout(1000);
   expect((await views())[2]).toEqual(stopped);
+
+  await phones[1].close();
+  await expect(row).toContainText('lost');
+  await expect(row).toContainText('free', { timeout: 15_000 });
+  await expect.poll(kinds).toEqual([1, 0, 0, 0]);
+  expect(errors).toEqual([]);
+});
+
+test('three phones that join before the title go through the menus into a new game', async ({ browser }) => {
+  const phones = [];
+  for (let i = 0; i < 3; i++) { phones.push(await join(browser)); await ready(phones[i]); }
+  await host.goto('/?iso=local.iso&nosave=1&fast=1');
+  const tap = async (phone, id, dx = 0.5) => {
+    const r = await phone.locator(id).boundingBox();
+    await phone.touchscreen.tap(r.x + r.width * dx, r.y + r.height / 2);
+  };
+  await expect(async () => {
+    const { globals: G = {}, players } = await look(), mode = G['gGameRoot_8053AAF8->field_0x4c'];
+    if (mode !== 7 || !players) {
+      if (G['lbl_8053ADB0->mState'] === 7) await tap(phones[0], '#pad', 0.12);   // make a file on the card: to Yes
+      if (mode) for (const p of phones) await tap(p, mode === 1 ? '#START' : '#A');
+    }
+    expect(mode).toBe(7);
+    expect(G['gGameRoot_8053AAF8->mPlayerMask'] & 15).toBe(7);
+  }).toPass({ timeout: 90_000, intervals: [600] });
+  for (const [i, p] of phones.entries()) await seated(p, i);
+  expect(errors).toEqual([]);
+});
+
+test('L with a direction makes a formation, for one phone and for two', async ({ browser }) => {
+  await startStage('0-1');
+  await host.waitForTimeout(6000);
+  const phone = await join(browser);
+  await seated(phone, 0);
+  const formation = async () => (await look()).players[0].field_0x120c;
+  const press = async (keys) => { await phone.evaluate((k) => ws.send('i ' + k), keys); await host.waitForTimeout(400); };
+  for (let players = 1; players <= 2; players++) {
+    if (players === 2) { await seated(await join(browser), 1); await expect.poll(async () => (await views())[1][0]).toBe(1); await host.waitForTimeout(500); }
+    const loose = await formation();
+    await press(512); await press(512 | 64); await press(0);   // L first: together, a linked GBA's L only gathers
+    expect(await formation(), `${players} playing`).not.toBe(loose);
+    await press(512); await press(0);                  // L alone: they follow again
+    expect(await formation(), `${players} playing, gathered`).toBe(loose);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('a phone and a controller in one game each move their own Link', async ({ browser }) => {
+  await host.addInitScript(() => {
+    window.held = { stick: 0, a: false };
+    navigator.getGamepads = () => [{ id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard',
+      axes: [held.stick, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: !i && held.a, value: +(!i && held.a) })) }];
+  });
+  await startStage('0-1');
+  await host.waitForTimeout(6000);
+  await host.evaluate(() => { held.a = true; });       // the controller is player 1's
+  await host.waitForTimeout(300);
+  await host.evaluate(() => { held.a = false; });
+  const phone = await join(browser);
+  await seated(phone, 1);
+  await expect.poll(async () => (await views()).map((v) => v[0])).toEqual([1, 1, 0, 0]);
+  const links = async () => (await look()).players.slice(0, 2).map((p) => p.mPos[0]);
+  const [pad0, phone0] = await links();
+  await hold(phone, 0.4, 0);
+  await expect.poll(async () => (await links())[1]).toBeGreaterThan(phone0 + 30);
+  expect(Math.abs((await links())[0] - pad0)).toBeLessThan(20);
+  await lift(phone);
+  await host.waitForTimeout(500);
+  const [, phone1] = await links();
+  await host.evaluate(() => { held.stick = -1; });
+  await expect.poll(async () => (await links())[0]).toBeLessThan(pad0 - 30);
+  await host.evaluate(() => { held.stick = 0; });
+  expect(Math.abs((await links())[1] - phone1)).toBeLessThan(20);
+
+  await host.locator('#coop button[title="P2 leaves"]').click();   // the phone then helps player 1
+  await seated(phone, 0);
+  expect(errors).toEqual([]);
+});
+
+test('a player in a cave sees it on their phone, and the game\'s screen stays clear', async ({ browser }) => {
+  await startStage('1-2');
+  await host.waitForTimeout(8000);
+  const phones = [await join(browser), await join(browser)];
+  await seated(phones[1], 1);
+  const link = async () => {
+    const [p] = (await look()).players;
+    return { x: p.mPos[0], layer: p.mLayer_0x3b4 };
+  };
+  const outside = (await link()).layer;
+  await hold(phones[0], 0, -0.4); await host.waitForTimeout(800); await lift(phones[0]);   // up to the cliff
+  for (let i = 0; i < 60; i++) {                                     // the cave is at x 1216
+    const dx = 1216 - (await link()).x;
+    if (Math.abs(dx) < 6) break;
+    await hold(phones[0], 0.4 * Math.sign(dx), 0); await host.waitForTimeout(60); await lift(phones[0]); await host.waitForTimeout(60);
+  }
+  await hold(phones[0], 0, -0.4);
+  await expect.poll(async () => (await link()).layer, { timeout: 10_000 }).not.toBe(outside);
+  await lift(phones[0]);
+  await expect.poll(() => host.evaluate(() => !!fsaCoopViews.room(0)), { timeout: 10_000 }).toBe(true);
+  await host.waitForTimeout(2000);
+  // The phone's picture against the room's own: small, as JPEG blurs the edges.
+  const small = (page, id) => page.evaluate((sel) => {
+    const c = Object.assign(document.createElement('canvas'), { width: 12, height: 8 }), g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(sel ? document.getElementById(sel) : fsaCoopViews.room(0), 0, 0, 12, 8);
+    return [...g.getImageData(0, 0, 12, 8).data];
+  }, id);
+  const [a, b] = [await small(phones[0], 'view'), await small(host, '')];
+  expect(new Set(b).size).toBeGreaterThan(8);
+  expect(a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length).toBeLessThan(12);
+  await expect(host.locator('.coopview').filter({ visible: true })).toHaveCount(0);
+  await phones[0].screenshot({ path: test.info().outputPath('cave-phone.png') });
+  await host.screenshot({ path: test.info().outputPath('cave-game.png') });
   expect(errors).toEqual([]);
 });
 
@@ -115,8 +235,8 @@ test('?players=4 starts four Links without phones, and a phone that joins later 
 // A badly timed copy of the game's canvas is black. That shows at normal speed, hardly in fast mode.
 test('the picture does not flicker', async ({ browser }) => {
   const phone = await join(browser);
-  await seated(phone, 0);
   await startStage('0-1', 0);
+  await seated(phone, 0);
   await host.waitForTimeout(3000);
   expect(await phone.evaluate(async () => {
     const g = document.getElementById('view').getContext('2d');
@@ -133,7 +253,7 @@ test('the picture does not flicker', async ({ browser }) => {
 
 test('no control overlaps, notch or not, and each button sends its own key', async ({ browser }) => {
   const phone = await join(browser);
-  await seated(phone, 0);
+  await ready(phone);
   for (const [width, height, notch] of [[844, 390, 0], [844, 390, 59], [667, 325, 0], [390, 750, 0], [375, 600, 0]]) {
     await phone.setViewportSize({ width, height });
     await phone.evaluate((n) => { document.body.style.padding = `0 ${n}px`; }, notch);
@@ -181,10 +301,10 @@ test('with a certificate the shown address is https and a phone joins over wss',
     const phone = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
     const socket = phone.waitForEvent('websocket');
     await phone.goto(shown);
-    await seated(phone, 0);
+    await ready(phone);
     expect((await socket).url()).toContain(`wss://phones.test:${port + 50}/join?`);
     expect(await phone.evaluate(() => isSecureContext)).toBe(true);
-    await expect(game.locator('#phonespanel li').first()).toContainText('playing');
+    await expect(game.locator('#phonespanel li').first()).toContainText('ready');
   } finally {
     await browser?.close();
     server?.kill();

@@ -10,7 +10,8 @@ and your own disc image:
     FSA_ISO=/path/to/game.iso npm test -- -g Cave            # one stage
 
 - `phones.spec.mjs`: phone pages join the game, move their own Links and get a
-  steady picture (docs/PHONE_GBA.md).
+  steady picture, mixed with a controller, from the title and in a cave
+  (docs/PHONE_GBA.md).
 - `coop.spec.mjs`: which device drives which player in local co-op. Needs no disc.
 - `coop-game.spec.mjs`: a player who joins mid-stage and stays into the next stage,
   playing alone with co-op on, and two players in different rooms.

@@ -23,7 +23,7 @@ before any game code runs (`platform/web/fsa_disc.js`, `platform/dol_data.cpp`).
 | Boots in Chrome over WebGPU | yes: threads, disc, archives, audio init, the Nintendo boot logo drawn by the game's own code |
 | Title screen | yes, rendered by the game's own code (J2D, J3D, particles) |
 | Menus and the new-quest opening | yes: mode/file/player select, the whole prologue and drawing the Four Sword |
-| Input | keyboard (Enter = Start, Space = A, Shift = B, WASD = stick, C = R to lift, Z = L or Q = Y to gather the Links, E = X, arrows = C-stick for formations), gamepads, an on-screen touch controller on phones and tablets, and phones as controllers for up to four players (`--phones`, below) |
+| Input | keyboard (Enter = Start, Space = A, Shift = B, WASD = stick, C = R to lift, Z = L or Q = Y to gather the Links, E = X, arrows = C-stick for formations), gamepads, an on-screen touch controller on phones and tablets, and phones as Game Boy Advances for up to four players (`--phones`, below) |
 | Speed | 60 frames per 60 retraces everywhere tested; <= ~4 ms of CPU per frame |
 | Past the prologue | yes: a new game runs from the title into Level 1 (`tools/harness_scripts/new_game.json`); every other stage was entered with `?stage=S-L` (docs/sweep), not reached by playing through |
 | Audio | yes: music, sound effects and movie sound through Web Audio (starts on the first key, touch or click); no reverb yet |
@@ -46,8 +46,9 @@ python3 tools/serve.py --port 8811 --dir build/web          # then open it and d
 `--iso path/to/your.iso` on `tools/serve.py` also serves your image at
 `/local.iso`, for testing with `?iso=local.iso` (local only; never expose it).
 `--phones` lets up to four phones on the same Wi-Fi play: click Phones on the
-game page and scan the code. Each phone is a controller with a live view of its
-own Link. Players 2 to 4 join when the next stage starts. Phones use a port of
+game page and scan the code. Each phone is a Game Boy Advance with a live view of
+its own Link, and of the room when the Link is indoors. Phones join at once, at
+any time, and mix with gamepads and the keyboard (local co-op). They use a port of
 their own (8900, `--phones-port`), which serves the phone page and never the
 disc image. docs/PHONE_GBA.md has the design, and how to use https.
 `--logs DIR` collects the page's log: each page load posts its lines (and

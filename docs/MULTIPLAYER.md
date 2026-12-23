@@ -445,6 +445,7 @@ Every connected device is a potential player:
 | keyboard set A | WASD, Space A, Left Shift B, E X, Q Y, Enter Start, Z L, C R, F Z (the old port-0 keys, arrows excepted) | (it is player 1's by default) | `` ` `` |
 | keyboard set B | arrows, `.` A, `,` B, `/` X, M Y, `;` Start, `'` Z, L L, Right Shift R; or the numpad (8456, 0 A, . B, 1 X, 2 Y, Enter Start) | `;` / Numpad Enter; until then the arrows are player 1's C-stick | Backspace |
 | each Gamepad API pad (Xbox / XInput, DualShock 4 / DualSense, Switch Pro, Joy-Cons, 8BitDo, others; [Controllers](#controllers-fsa_padsjs)) | A B X Y, Start, RB / LB = Z, triggers = analog L R (click at full press), d-pad, left stick, right stick = C stick | Start or Guide (or A, as the press that makes the browser show the pad) | Back / View |
+| each phone (`tools/serve.py --phones`; [PHONE_GBA.md](PHONE_GBA.md)) | a GBA's buttons on the phone; its room view is on the phone, not on this screen | as it connects; Start after × | × in the roster, or gone for 10 s |
 | the touch pad | the on-screen controller | **+ Join** in the roster, or its START once someone else is P1 | the roster's × |
 
 - **Follow.** A device nobody has joined drives player 1. One person with any

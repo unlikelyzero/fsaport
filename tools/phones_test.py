@@ -44,7 +44,7 @@ def check(tls=None):
 
     assert join('x', 'WRONG1').recv() == ('close', 4003)
     four = [join(f'phone{i}') for i in range(4)]
-    seats = [json.loads(c.recv())['player'] for c in four]
+    seats = [json.loads(c.recv())['seat'] for c in four]
     assert sorted(seats) == [0, 1, 2, 3]
     assert join('fifth').recv() == ('close', 4004)
     four[1].send('i 17')
@@ -54,7 +54,7 @@ def check(tls=None):
     assert four[2].recv() == picture
     socket.socket.shutdown(four[3].s, socket.SHUT_RDWR)       # gone without a word
     host.wait(f'{seats[3]} leave')
-    assert json.loads(join('phone3').recv())['player'] == seats[3]   # its own seat back
+    assert json.loads(join('phone3').recv())['seat'] == seats[3]   # its own seat back
     for path in ('/local.iso', '/../serve.py', '/index.html'):
         s = connect(hub.port)
         s.sendall(f'GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'.encode())

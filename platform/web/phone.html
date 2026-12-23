@@ -106,10 +106,14 @@ function connect() {
   here.onmessage = async (e) => {
     if (typeof e.data === 'string') {
       const { player } = JSON.parse(e.data);
+      if (player === undefined) {                     // the relay: we are in
+        document.body.className = $('who').textContent = '';
+        say.textContent = 'Waiting for the game…';
+        sent = -1; send();
+        return;
+      }
       document.body.className = 'p' + player;
       $('who').textContent = `Player ${player + 1} · ${NAMES[player]} Link`;
-      say.textContent = 'Waiting for the game…';
-      sent = -1; send();
       return;
     }
     try {
@@ -124,7 +128,7 @@ function connect() {
     const why = {
       4001: 'This Link moved to another page.',
       4003: 'That code is out of date. Scan the new one on the game\'s screen.',
-      4004: 'Four players are in already.',
+      4004: 'Four phones are in already.',
     }[e.code];
     say.textContent = why || 'Connection lost. Trying again…';
     if (!why) setTimeout(connect, 1000);

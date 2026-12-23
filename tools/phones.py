@@ -6,8 +6,9 @@ WebSocket back to it with the code from the game page's QR code. This listener
 has the phone page and that socket and nothing else: no files, no disc.
 With a certificate it is https:// and wss:// instead (docs/PHONE_GBA.md).
 
-Phone -> game: the phone's text, with its player number put in front ("2 ...").
-Game -> phone: binary messages, first byte the player number, rest a picture.
+A phone has a seat, 0 to 3, and keeps it; which player it is, the game page says.
+Phone -> game: the phone's text, with its seat put in front ("2 ...").
+Game -> phone: the same, or binary: first byte the seat, rest a picture.
 """
 import base64, hashlib, hmac, http.server, json, re, secrets, select, socket, ssl, struct, threading
 
@@ -161,10 +162,11 @@ class Hub:
         try:
             while True:
                 m = ws.recv()
-                if isinstance(m, bytes) and m and m[0] < 4:
-                    phone = self.phones[m[0]]
-                    if phone:
-                        phone.send(m[1:])
+                text = isinstance(m, str)
+                seat = '0123'.find(m[0]) if text and m[1:2] == ' ' else 4 if text or not m else m[0]
+                phone = self.phones[seat] if 0 <= seat < 4 else None
+                if phone:
+                    phone.send(m[2:] if text else m[1:])
         except Closed:
             pass
         with self.lock:
@@ -184,10 +186,10 @@ class Hub:
             if seat is not None:
                 old, self.phones[seat], self.seats[seat] = self.phones[seat], ws, who
         if seat is None:
-            return ws.close(4004, 'four players already')
+            return ws.close(4004, 'four phones already')
         if old:
             old.close(4001, 'opened somewhere else')
-        ws.send(json.dumps({'player': seat}))
+        ws.send(json.dumps({'seat': seat}))
         self.tell_host(f'{seat} join')
         try:
             while True:
