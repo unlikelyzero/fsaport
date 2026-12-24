@@ -82,6 +82,39 @@ test('frames and disc reads become histograms by stage, slow ones spans, errors 
   expect(problems()[0]).toMatchObject({ 'exception.type': 'TypeError', 'exception.message': 'boom', 'exception.stacktrace': expect.stringContaining('at ') });
 });
 
+// Two frames with 150 ms of a function that can be named between them.
+async function slowFrame(page) {
+  // A file of the page's own: Chrome's profiler leaves out what Playwright puts in or calls.
+  await page.route('**/slow.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `
+    function countsToMany(until) { let n = 0; while (performance.now() < until) n++; return n; }
+    Module.fsaFrame(1, 1, 1, 1, 0, 1, 1);
+    setTimeout(() => {                                 // the profiler has begun
+      Module.fsaFrame(1, 1, 1, 1, 0, 1, 1);
+      countsToMany(performance.now() + 150);
+      Module.fsaFrame(1, 1, 1, 1, 0, 1, 1);
+      window.slowDone = true;
+    }, 1000);` }));
+  await page.addScriptTag({ url: '/slow.js' });
+  await page.waitForFunction(() => window.slowDone);
+}
+
+test('a slow frame says which functions ran in it', async ({ page }) => {
+  const flames = [];
+  await page.route('http://127.0.0.1:4040/**', (r) => { flames.push(r.request().postData()); r.fulfill({ body: '' }); });
+  await open(page);
+  await slowFrame(page);
+  await page.evaluate(() => {                          // hidden: collected at once, not after 10 s
+    Object.defineProperty(document, 'hidden', { value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const named = () => spans().filter((s) => s.name === 'frame.slow').map((s) => attrs(s.attributes)['fsa.functions'] || '');
+  await expect.poll(() => named().join()).toMatch(/\d+% countsToMany/);
+  await expect.poll(() => flames.join()).toMatch(/countsToMany \d+\n/);
+  // Nothing of it, and no permission for it, in a page that is not recorded.
+  await page.goto('/');
+  expect(await page.evaluate(() => { try { new Profiler({ sampleInterval: 10, maxBufferSize: 10 }); return 'runs'; } catch { return 'refused'; } })).toBe('refused');
+});
+
 const logs = () => sent.logs.flatMap((l) => l.resourceLogs).flatMap((r) => r.scopeLogs).flatMap((s) => s.logRecords)
   .map((l) => ({ name: l.eventName, text: l.body.stringValue, level: l.severityText, ...attrs(l.attributes) }));
 const problems = () => logs().filter((l) => l.level !== 'INFO'), activity = () => logs().filter((l) => l.level === 'INFO').map((l) => [l.name, l.text]);
@@ -335,11 +368,20 @@ test('every other kind of signal arrives in Grafana', async ({ page, browser }) 
   await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
   await page.locator('#file').setInputFiles({ name: 'not-a-disc.iso', mimeType: 'application/octet-stream', buffer: Buffer.alloc(4096) });
   await expect(page.locator('#discerr')).toBeVisible();
+  await slowFrame(page);
+  await draw(page);
+  await phone.locator('#whole').click();
+  await expect(phone.locator('#video')).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(5000);                     // the network's delay is known only after a while
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; });      // the game hangs
+  await page.waitForTimeout(7000);
   const run = await page.evaluate(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const line of ['[aurora error] planned', '[gba] port 0: GBA plugged in (local peer)']) fsaLog(line);
     const disc = { size: 1, read: async () => { await wait(150); return new Uint8Array(1); } };
     fsaOtel.disc(disc); await disc.read(0, 1);
+    const broken = { size: 1, read: async () => { throw new Error('planned'); } };
+    fsaOtel.disc(broken); await broken.read(0, 1).catch(() => {});
     Module.fsaFrame(1, 1, 1, 1, 0, 1, 1); await wait(80); Module.fsaFrame(1, 1, 1, 1, 0, 1, 1);
     Module.fsaSpan('thread.wait', Date.now() - 10, 10, 'a'.repeat(32), 'b'.repeat(16), 1);
     Module.fsaAudio.underruns = 3;
@@ -356,16 +398,63 @@ test('every other kind of signal arrives in Grafana', async ({ page, browser }) 
   const wait = { timeout: 30_000 }, start = `${Date.now() - 600_000}000000`;
   await expect.poll(async () => (await ask(`loki/loki/api/v1/query_range?limit=500&start=${start}&query=`,
     `{service_name="fsaport"} | service_instance_id="${run}"`)).data.result.map((r) => r.stream.fsa_event), wait)
-    .toEqual(expect.arrayContaining(['exception', 'game.error', 'game.disc', 'game.gba', 'game.stage', 'page.state',
+    .toEqual(expect.arrayContaining(['exception', 'game.error', 'game.disc', 'game.gba', 'game.stage', 'game.sound', 'game.stuck', 'disc.error', 'phone.video', 'page.state',
       'phone.joined', 'phone.refused', 'phone.error', 'phone.lost', 'phone.back']));
   for (const name of ['startup.wasm', 'frame.slow', 'disc.read', 'thread.wait']) {
     await expect.poll(async () => (await ask('tempo/api/search?q=', `{resource.service.instance.id="${run}" && name="${name}"}`)).traces?.length ?? 0,
       { ...wait, message: name }).toBeGreaterThan(0);
   }
-  for (const [name, least] of [['fsa_audio_underruns_total', 3], ['fsa_telemetry_dropped_total', 70]]) {
+  await expect.poll(async () => (await ask(`pyroscope/pyroscope/render?from=now-10m&until=now&format=json&query=`,
+    `process_cpu:cpu:nanoseconds:cpu:nanoseconds{service_name="fsaport",service_instance_id="${run}"}`)).flamebearer?.names || [], wait).toContain('countsToMany');
+  for (const [name, least] of [['fsa_audio_underruns_total', 3], ['fsa_telemetry_dropped_total', 70],
+    ['fsa_phone_video_frames_total', 30], ['fsa_phone_video_lost_total', 0], ['fsa_phone_video_rtt_seconds', 0]]) {
     await expect.poll(async () => Number((await ask('prometheus/api/v1/query?query=', `last_over_time(${name}{service_instance_id="${run}"}[10m])`))
-      .data.result[0]?.value[1] ?? 0), { ...wait, message: name }).toBeGreaterThanOrEqual(least);
+      .data.result[0]?.value[1] ?? -1), { ...wait, message: name }).toBeGreaterThanOrEqual(least);
   }
+});
+
+// tools/telemetry.py: started as `make record` starts it, with Python's kit.
+test('the server, this computer and Chrome: arrives in Grafana', async ({ page, browser }) => {
+  const grafana = 'http://127.0.0.1:3000/api/', at = port + 100;
+  test.skip(!await fetch(grafana + 'health').then((r) => r.ok, () => false), 'needs `make grafana`');
+  const mine = spawn('uv', ['run', '-q', '--no-project', '--with-requirements', 'tools/otel-requirements.txt', 'python3', 'tools/serve.py', '--otel',
+    '--port', at, '--dir', process.env.FSA_DIR || 'build/web', '--phones', '--phones-bind', '127.0.0.1', '--phones-port', at + 50],
+  { cwd: '../..', stdio: 'ignore', env: { ...process.env, FSA_OTEL_WHO: 'test' } });
+  const here = `http://127.0.0.1:${at}/`;
+  try {
+    await expect.poll(() => fetch(here).then((r) => r.ok, () => false), { timeout: 30_000 }).toBe(true);
+    await page.goto(here);
+    await page.waitForFunction(() => window.Module?.fsaBuild && window.fsaOtel);
+    await page.locator('#phones').click();
+    const { hash } = new URL(await page.locator('#phonespanel a').first().textContent());
+    const phone = await (await browser.newContext()).newPage(), stranger = await (await browser.newContext()).newPage();
+    await stranger.goto(`http://127.0.0.1:${at + 50}/#WRONG1`);
+    await phone.goto(`http://127.0.0.1:${at + 50}/${hash}`);
+    await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
+    expect((await fetch(here + 'nothing')).status).toBe(404);
+    await fetch(here + '%00').catch(() => {});         // Python's own server trips over this one
+    await page.waitForTimeout(12_000);                 // two readings, 10 s apart: CPU is what changed between them
+    await phone.context().close(); await stranger.context().close();
+    await page.goto('about:blank');
+    await page.waitForTimeout(300);
+  } finally { mine.kill(); }
+
+  const ask = async (path, q) => (await fetch(`${grafana}datasources/proxy/uid/${path}${encodeURIComponent(q)}`)).json();
+  const wait = { timeout: 30_000 }, run = `service_instance_id=~".*-${at}"`;
+  const events = async () => (await ask(`loki/loki/api/v1/query_range?limit=500&start=${Date.now() - 90_000}000000&query=`,
+    `{service_name="fsaport-server"} | ${run}`)).data.result;
+  await expect.poll(async () => (await events()).map((r) => r.stream.fsa_event), wait).toEqual(expect.arrayContaining(
+    ['server.start', 'relay.page', 'relay.phone', 'relay.refused', 'exception', 'server.stop']));
+  expect(JSON.stringify(await events())).not.toContain('WRONG1');
+  for (const what of ['system_cpu_utilization_ratio', 'system_memory_utilization_ratio', 'system_disk_io_bytes_total', 'system_network_io_bytes_total',
+    'system_filesystem_usage_bytes', 'fsa_browser_cpu{fsa_process="renderer",', 'fsa_browser_memory_bytes{fsa_process="gpu-process",',
+    'process_cpu_time_seconds_total', 'fsa_server_memory_peak_bytes', 'http_server_request_duration_seconds_count{http_route="/fsa.wasm",',
+    'http_server_request_duration_seconds_count{http_response_status_code="404",', 'fsa_server_sent_bytes_total', 'fsa_relay_io_bytes_total{direction="from_phone",']) {
+    const q = `sum(last_over_time(${what.includes('{') ? what : what + '{'}${run}}[2m]))`;
+    await expect.poll(async () => Number((await ask('prometheus/api/v1/query?query=', q)).data.result[0]?.value[1] ?? 0), { ...wait, message: what }).toBeGreaterThan(0);
+  }
+  const q = 'sum(last_over_time(fsa_page_download_size_bytes_total{fsa_file="/fsa.wasm",deployment_environment_name="test"}[2m]))';
+  await expect.poll(async () => Number((await ask('prometheus/api/v1/query?query=', q)).data.result[0]?.value[1] ?? 0), wait).toBeGreaterThan(1e6);
 });
 
 test('a wait in the game becomes a span with the ids it got there', async ({ page }) => {

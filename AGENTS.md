@@ -16,7 +16,7 @@ add a target when a new command is worth keeping.
 | `make all` | builds everything (game, telemetry, test tools) and starts nothing |
 | `make game`, `make telemetry` | one of them, into `build/web` |
 | `make serve` | builds, then serves it on port 8790 |
-| `make record` | the same, with every game recorded in Grafana (needs Docker and npm) |
+| `make record` | the same, with every game recorded in Grafana, with this computer and the server (needs Docker, npm and uv) |
 | `make record-cpp` | the same with the C++ trial build, in `build/otel-cpp` |
 | `make grafana`, `make grafana-stop` | Grafana alone; stopping keeps the recordings |
 | `make test` | the tests that need no disc; run it before saying a change works |

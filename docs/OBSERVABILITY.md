@@ -11,7 +11,7 @@ make disc ISO=path/to/your.iso     # once
 make record
 ```
 
-It builds the game and the telemetry (needs npm), starts Grafana (needs Docker) and
+It builds the game and the telemetry (needs npm and uv), starts Grafana (needs Docker) and
 serves with `tools/serve.py --otel`. Play at `http://127.0.0.1:8790/?iso=local.iso`
 and look at `http://127.0.0.1:3000/d/fsaport`. **Every game from that server is recorded**; a
 server without `--otel` serves a page with no telemetry in it at all. Numbers
@@ -144,11 +144,16 @@ Durations are in seconds, as OTel asks. Everything about a frame carries `fsa.st
 | Does the sound break up? | counter | `fsa.audio.underruns`: times the game was late with sound |
 | Is wasm memory growing? | gauge | `fsa.wasm.memory.size`: starts at 256 MiB, limit 2 GiB, never shrinks |
 | Do the phones keep up? | histograms, by `fsa.player` | `fsa.phone.picture.delay` (sent to shown; its count gives pictures a second), `fsa.phone.press.delay` |
+| Does the video reach a phone that shows the whole screen? | counters, gauge, by `fsa.phone` | `fsa.phone.video.frames`, `.lost` (packets), `.rtt` (the network, there and back); log `phone.video`: begins, ends |
 | Which frames and reads were bad? | spans | `frame.slow`, over 50 ms; `disc.read`, over 100 ms |
+| Which functions ran in a slow frame? | profile (Pyroscope), and the span | on `frame.slow`: `fsa.functions` (the five commonest, with their callers), `fsa.stack` (the commonest whole stack), `fsa.samples` |
 | Why was starting slow? | trace | `startup` > `startup.wasm`, `startup.disc` |
 | Where did a press spend its time? | trace | `phone.press` > `.game`, `.encode`, `.show` |
 | Did it crash? | log | `exception.type`, `.message`, `.stacktrace` ([standard names](https://opentelemetry.io/docs/specs/semconv/exceptions/exceptions-logs/)) |
 | Did the game complain, without stopping? | log | `game.error`: Aurora's errors, `PANIC`, `FATAL`, and the game code failing to load |
+| Did it freeze? | log | `game.stuck`: no frame for 5 seconds with the page in view. Not if the whole page hangs: then nothing can report |
+| Did a disc read fail? | log | `disc.error` |
+| May it play sound? | log | `game.sound`: `running` once the browser lets it |
 | Did a phone fail or drop out? | logs, with `fsa.phone` | `phone.error`; `phone.lost`, with why; `phone.back`, with how long it was away |
 | What happened, and when? | logs, level INFO | `page.state` (open, hidden, back, closed), `page.gpu`, `game.disc`, `game.start`, `game.stage` (with the seconds spent in the last one), `game.players` (and their controllers), `game.save`, `game.gba`, `phone.joined` |
 | Was a phone turned away? | log | `phone.refused`: a wrong code, or four in already |
@@ -159,17 +164,58 @@ A percentile is a guess within a bucket (`FRAME` and `WAIT` in `otel.js`). One t
 at 95% of the smallest bucket, 0.095 ms, only says "faster than 0.1 ms": disc reads from
 memory do. To see such a time, divide the metric's `_sum` by its `_count`.
 
-`make test-record` checks that each of these arrives in Grafana, two tests between them:
-a real game, and the things a short game does not bring about.
+`make test-record` checks that each of these arrives in Grafana, three tests between
+them: a real game, the things a short game does not bring about, and the server.
+
+### Which functions ran in a slow frame
+
+Chrome has a [profiler for pages](https://developer.mozilla.org/en-US/docs/Web/API/JS_Self-Profiling_API)
+that notes every 10 ms which function runs. It sees wasm functions by name, because the
+build keeps its name section (`--profiling-funcs`). It needs the header `Document-Policy:
+js-profiling`, which only `serve.py --otel` sends. `otel.js` keeps the samples that fall
+in slow frames and sends them to **Pyroscope**, Grafana's store for profiles, which is in
+the same container (port 4040): the dashboard's flame graph. They go straight there and not
+through the collector, because OpenTelemetry's JavaScript kit has no profiles yet.
+
+- A 50 ms frame gets about five samples. One is a hint; trust what many frames agree on.
+- `(no code)`: the page was waiting, or Chrome was busy with something of its own.
+- A function the compiler merged into its caller shows as the caller.
+- They arrive up to 10 s late, and frames from the last seconds before the page closes come
+  without functions. A browser without the profiler sends the spans as before.
+- For the file and line, take a function's offset from `fsa.stack`: `make symbol AT=0x5752ba`
+  uses the source map of the build in `build/web`, so it must be the build that was played.
+  The line is where the function begins. Library code has none.
+
+### The server, this computer and Chrome
+
+`make record` also records these (`tools/telemetry.py`, service `fsaport-server`), with
+OpenTelemetry's Python kit, which `uv` fetches and keeps apart from the system's Python.
+Without `uv`, or with `python3 tools/serve.py --otel`, only the page is recorded.
+
+| Question | Signal | Name |
+|---|---|---|
+| Is the computer busy? | gauges, counters | `system.cpu.utilization`, `system.memory.utilization`, `system.swap.usage`, `system.disk.io`, `system.network.io`, `.errors`, `system.filesystem.usage` (free) |
+| Is Chrome? | gauges, by `fsa.process` | `fsa.browser.cpu` (1 is one core), `fsa.browser.memory`: all of Chrome, not only the game's tab |
+| Is the server? | counter, gauge | `process.cpu.time`, `fsa.server.memory.peak` |
+| Does it answer, and how fast? | histogram, counter | `http.server.request.duration` by `http.route` and status, `fsa.server.sent` |
+| Did it fail? | log | `exception` |
+| What goes through the phones' relay? | counter, gauge | `fsa.relay.io` by phone and direction, `fsa.relay.phones` |
+| Who came and went? | logs | `server.start`, `.stop`, `relay.page`, `relay.phone`, `relay.refused` |
+| What does the page download? | histogram, counter, from the page | `fsa.page.download.duration`, `.size`, by `fsa.file` and status; the disc has its own |
+
+`psutil` reads the computer and Chrome because a container cannot: on a Mac, Docker runs
+in a virtual machine, and sees that machine's processors, memory and processes instead.
+
+Playwright's tests start the same server and page, so `make test-record` records all this
+too. Phones' network addresses are never recorded.
 
 ### What is left out of the logs
 
 `LINES` in `otel.js` lists what is sent from the page's log; to send another kind of
 line, add it there. The whole log is long, and has the disc's name in it. Button
-presses are not logged one by one (`fsa.phone.press.delay` counts the phones'), nor is
-`serve.py` itself starting and stopping: it has no telemetry kit, and what its phone
-relay does is told by the game page. Two things are taken out of what is sent, because recordings
-get around, in screenshots and exports:
+presses are not logged one by one (`fsa.phone.press.delay` counts the phones'). Two
+things are taken out of what is sent, because recordings get around, in screenshots and
+exports:
 
 - **Bytes.** Aurora dumps the drawing commands around an error in hex, and those can be
   the game's own data. Four or more bytes become `[33 bytes #9f3a1c07]`: the same bytes

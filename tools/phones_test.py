@@ -107,7 +107,8 @@ with tempfile.TemporaryDirectory() as d:
     assert 'cannot use' in refused(cert, cert, 'phones.test')
 
 # What the panel says when the name does not lead here.
-phones.lan_ip = lambda: '192.168.1.7'
+ips = {'192.0.2.1': '192.168.1.7', '100.100.100.100': '192.168.1.7'}   # no Tailscale: the same way out
+phones.lan_ip = lambda to='192.0.2.1': ips[to]
 named, found = phones.Hub(8900, 'phones.test'), []
 def lookup(*a):
     if not found: raise socket.gaierror
@@ -119,4 +120,17 @@ assert 'points to 10.0.0.2' in named.warning()
 found = ['192.168.1.7']
 assert named.warning() == ''
 assert phones.Hub(8900).warning() == ''
+
+# The second address, for a player elsewhere: only with Tailscale, and not beside a certificate.
+hub = phones.Hub(8900)
+assert hub.far() == ''
+ips['100.100.100.100'] = '10.8.0.2'               # another VPN
+assert hub.far() == ''
+ips['100.100.100.100'] = '100.101.102.103'
+assert hub.far() == f'http://100.101.102.103:8900/#{hub.code}' and '192.168.1.7' in hub.url()
+assert named.far() == ''
+found = ['100.101.102.103']                       # a name that leads there is right too
+assert named.warning() == ''
+ips['192.0.2.1'] = '100.101.102.103'              # the network's own address is of that kind
+assert hub.far() == ''
 print('ok')

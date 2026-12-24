@@ -21,7 +21,7 @@
   // n: the relay's number for the phone. here: connected now. plugged: still on the
   // co-op list. player: whose Link it moves, -1 before the game runs.
   const seats = [0, 1, 2, 3].map((n) => ({ n, here: false, plugged: false, player: -1, told: -1, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false, whole: false, pc: null }));
-  let ws = null, url = '', warn = '', panel = null, last = 0;
+  let ws = null, url = '', far = '', warn = '', panel = null, last = 0;
 
   // A GBA has no stick: the pad walks. L with a direction makes a formation, L alone
   // gathers the Links, Select is X, as on a linked GBA. With several players the game
@@ -58,7 +58,7 @@
   }
 
   function onText(text) {
-    if (text[0] === '{') { ({ url, warn = '' } = JSON.parse(text)); button.hidden = false; draw(); return; }
+    if (text[0] === '{') { ({ url, far = '', warn = '' } = JSON.parse(text)); button.hidden = false; draw(); return; }
     const answer = /^([0-3]) (\{.*)$/.exec(text);
     if (answer) { onAnswer(seats[+answer[1]], answer[2]); return; }
     const refused = /^refused (\d{4})$/.exec(text);
@@ -163,7 +163,11 @@
       if (!sound) audio.out.connect(sound = audio.ctx.createMediaStreamDestination());
       pc.addTrack(sound.stream.getAudioTracks()[0], new MediaStream());
     }
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && seat.pc === pc) hangUp(seat); };   // the next frame calls again
+    pc.onconnectionstatechange = () => {
+      if (seat.pc !== pc) return;
+      if (pc.connectionState === 'connected') window.fsaOtel?.video(seat, pc);
+      if (pc.connectionState === 'failed') { window.fsaOtel?.phoneError(seat.n, 'its video connection failed'); hangUp(seat); }   // the next frame calls again
+    };
     // All addresses in one message, so there is nothing to put in order.
     const gathered = new Promise((done) => { pc.onicecandidate = (e) => { if (!e.candidate) done(); }; });
     try {
@@ -197,6 +201,8 @@
     const link = panel.querySelector('a');
     panel.querySelector('.qr').innerHTML = url ? qrSvg(url) : '';
     link.textContent = link.href = url;
+    panel.querySelector('.far').hidden = !far;
+    panel.querySelector('code').textContent = far;
     panel.querySelector('.note').textContent = warn ||
       'A phone joins as the next free player. To move it to player 1, press × beside it in the list of players. Phones must be on the same Wi-Fi. If one cannot connect, allow incoming connections if this computer asks; guest networks often keep devices apart.';
     panel.querySelector('ol').innerHTML = seats.map((s) =>
@@ -209,7 +215,7 @@
       panel.setAttribute('role', 'dialog');
       panel.setAttribute('aria-label', 'Play with phones');
       panel.innerHTML = '<h2>Play with phones</h2><p>Scan with each phone\'s camera. The phone becomes that player\'s Game Boy Advance.</p>' +
-        '<div class="qr"></div><a target="_blank" rel="noopener"></a><ol></ol><p class="note"></p>';
+        '<div class="qr"></div><a target="_blank" rel="noopener"></a><p class="far">For a player elsewhere, on your Tailscale network: <code></code></p><ol></ol><p class="note"></p>';
       document.body.append(panel);
     }
     button.setAttribute('aria-expanded', String(!!panel));

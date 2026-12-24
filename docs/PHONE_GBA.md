@@ -145,8 +145,10 @@ private network that joins their device to the Mac, such as
 Tried between two browsers on one Mac; not yet over Tailscale or on a real phone.
 
 1. Put the Mac and the player's device on the same Tailscale network.
-2. Start with `--phones`, and send the link from the Phones panel with the Mac's
-   Tailscale address in place of the one shown: `http://100.x.y.z:8900/#CODE`.
+2. Start with `--phones`, and send the player the Tailscale address from the Phones
+   panel, `http://100.x.y.z:8900/#CODE`. It is there when Tailscale runs on the Mac
+   as the game page loads, and not with a certificate, which is for its name only:
+   there, point the name at the Tailscale address. The QR code is the home address.
 3. On the phone, tap **Whole screen + sound**. It remembers this. Sound may start
    only at the next touch, and the game itself must have had a click or a key.
 

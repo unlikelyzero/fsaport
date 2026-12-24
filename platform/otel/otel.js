@@ -14,9 +14,12 @@ import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 
-const TO = 'http://127.0.0.1:4318/v1/';
+const TO = 'http://127.0.0.1:4318/v1/', FLAMES = 'http://127.0.0.1:4040/ingest';     // Grafana's Pyroscope
+const WHO = navigator.webdriver ? 'test' : 'play';                                    // Playwright, or a person
 const SLOW_FRAME = 50, SLOW_READ = 100;          // ms: longer ones get a span
 const SPANS_A_MINUTE = 60, LOGS_A_MINUTE = 30, EVENTS_A_MINUTE = 120;   // slow frames and reads, presses; problems; activity. More are only counted
+const STUCK = 5000;                              // ms without a frame
+const SAMPLE = 10, COLLECT = 10000, KEEP = 60000;  // ms: between two looks at the running code; between two collections; the longest without one
 const GPU_EVERY = 30;                            // frames between two GPU timings
 const FRAME = [.0001, .0002, .0003, .0005, .0007, .001, .002, .004, .006, .008, .012, .016, .017, .018, .02, .025, .034, .05, .1, .25, 1];
 const WAIT = [.0001, .0002, .0003, .0005, .001, .002, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5];
@@ -30,7 +33,7 @@ const resource = resourceFromAttributes({
   'service.name': 'fsaport',
   'service.instance.id': diag.run,               // one per page load, named by its time (index.html)
   'service.version': build(),
-  'deployment.environment.name': navigator.webdriver ? 'test' : 'play',   // Playwright, or a person
+  'deployment.environment.name': WHO,
   'fsa.fast': new URLSearchParams(location.search).get('fast') === '1',
 });
 const meters = new MeterProvider({ resource, readers: [
@@ -77,15 +80,83 @@ function limit(aMinute) {
   };
 }
 const room = limit(SPANS_A_MINUTE), logRoom = limit(LOGS_A_MINUTE), eventRoom = limit(EVENTS_A_MINUTE);
+// What the page downloads. Not the disc, which has its own numbers, nor what is sent from here.
+const download = histogram('fsa.page.download.duration', WAIT), downloaded = meter.createCounter('fsa.page.download.size', { unit: 'By' });
+new PerformanceObserver((list) => {
+  for (const e of list.getEntries()) {
+    const url = new URL(e.name, location);
+    if (url.origin !== location.origin || url.pathname === '/local.iso') continue;
+    const file = { 'fsa.file': url.pathname, 'http.response.status_code': e.responseStatus || 0 };
+    download.record(e.duration / 1000, file); downloaded.add(e.transferSize, file);
+  }
+}).observe({ type: 'resource', buffered: true });
 const startup = span('startup', 0);              // ends with the first frame
 new PerformanceObserver((list) => {
   for (const e of list.getEntries()) {
     if (!e.name.startsWith('fsa:')) continue;
     performance.clearMeasures(e.name);
     const name = e.name.slice(4), part = name.startsWith('startup.');
+    if (name === 'frame.slow' && profiler) { slow.push(e); continue; }     // sent by collect()
     if (part || room()) span(name, e.startTime, e.startTime + e.duration, e.detail || {}, part && startup);
   }
 }).observe({ type: 'measure', buffered: true });
+
+//---- which functions ran in slow frames ------------------------------------------
+// Chrome's own profiler looks every SAMPLE ms, with wasm's function names; serve.py
+// --otel sends the header that allows it. It gives its samples only when it stops, so
+// slow frames wait here for theirs. Without it their spans go out as they are.
+const slow = [];                                 // measures
+let profiler = null, begun = 0;
+function profile() {
+  begun = performance.now();
+  try { profiler = new Profiler({ sampleInterval: SAMPLE, maxBufferSize: 2 * KEEP / SAMPLE }); } catch { profiler = null; }
+}
+const sendSlow = (e, more) => { if (room()) span('frame.slow', e.startTime, e.startTime + e.duration, { ...e.detail, ...more }); };
+async function collect() {
+  if (!profiler || !(slow.length || performance.now() - begun > KEEP)) return;
+  const old = profiler, n = slow.length;
+  profile();                                     // before the old one stops, or Chrome starts over with the names
+  const got = await old.stop().catch(() => null);
+  const flames = new Map();                      // by stage: stack, how often
+  for (const e of slow.splice(0, n)) sendSlow(e, got && running(got, e, flames));
+  for (const [stage, stacks] of flames) {
+    const labels = Object.entries({ service_instance_id: diag.run, deployment_environment_name: WHO, fsa_stage: stage }).map(([k, v]) => `${k}=${v}`).join();
+    const now = Date.now() / 1000, q = new URLSearchParams({ name: `fsaport{${labels}}`, from: Math.floor(now - COLLECT / 1000), until: Math.floor(now),
+      format: 'folded', sampleRate: Math.round(1000 / old.sampleInterval), spyName: 'browser' });
+    // The kit has no profiles yet. no-cors: Pyroscope takes this, but does not answer to pages.
+    fetch(`${FLAMES}?${q}`, { method: 'POST', mode: 'no-cors', body: [...stacks].map(([s, count]) => `${s} ${count}\n`).join('') }).catch(() => {});
+  }
+}
+// ponytail: a frame that is under way when the profilers change loses its first samples.
+function running({ samples, stacks, frames }, e, flames) {
+  const seen = new Map();                        // stack: how often
+  let all = 0;
+  for (const s of samples) {
+    if (s.timestamp < e.startTime || s.timestamp > e.startTime + e.duration) continue;
+    const k = s.stackId ?? `(${s.marker || 'no code'})`;
+    seen.set(k, (seen.get(k) || 0) + 1); all++;
+  }
+  if (!all) return {};
+  const chain = (k) => {                         // the running function first, then its callers
+    if (typeof k === 'string') return [{ name: k }];
+    const list = [];
+    for (let s = stacks[k]; s; s = stacks[s.parentId]) list.push(frames[s.frameId]);
+    return list;
+  };
+  const by = new Map(), stage = e.detail['fsa.stage'], flame = flames.get(stage) || flames.set(stage, new Map()).get(stage);
+  for (const [k, count] of seen) {
+    const names = chain(k).map((f) => f.name || '(anonymous)'), folded = names.toReversed().join(';');
+    flame.set(folded, (flame.get(folded) || 0) + count);
+    const line = names.slice(0, 4).join(' < ');
+    by.set(line, (by.get(line) || 0) + count);
+  }
+  const most = (m) => [...m].sort((a, b) => b[1] - a[1]);
+  return { 'fsa.samples': all,
+    'fsa.functions': most(by).slice(0, 5).map(([line, count]) => `${Math.round(100 * count / all)}% ${line}`).join('\n'),
+    // A wasm function's place is its offset in fsa.wasm: `make symbol AT=0x...`.
+    'fsa.stack': chain(most(seen)[0][0]).map((f) => `${f.name || '(anonymous)'}${f.line === 1 && f.column ? ' 0x' + f.column.toString(16) : ''}`).join('\n') };
+}
+setInterval(collect, COLLECT);
 
 //---- logs: what goes wrong, and what happens ------------------------------------
 // Four or more bytes written in hex can be the game's own data: they become their
@@ -112,6 +183,7 @@ const LINES = [
   [/^\[stage\] /, 'game.stage', 'INFO'],
   [/^\[save\] /, 'game.save', 'INFO'],
   [/^\[coop\] /, 'game.players', 'INFO'],            // players and their controllers
+  [/^\[audio\] AudioContext/, 'game.sound', 'INFO'],   // running: the browser lets it play
   [/^\[gba\] .*plugged/, 'game.gba', 'INFO'],
   [/^\[page\] (frozen|resumed)/, 'page.state', 'INFO'],
 ];
@@ -207,7 +279,7 @@ Module.fsaFrame = (gameMs, beginMs, endMs, drawCalls, stage, level, players) => 
         detail: { ...where, 'fsa.game_ms': gameMs, 'fsa.begin_ms': beginMs, 'fsa.end_ms': endMs, 'fsa.draws': drawCalls } });
     }
   }
-  if (!frames++) startup.end(at(now));
+  if (!frames++) { startup.end(at(now)); profile(); }
   if (frames % GPU_EVERY === 0) arm = true;
   last = now;
 };
@@ -216,9 +288,9 @@ Module.fsaFrame = (gameMs, beginMs, endMs, drawCalls, stage, level, players) => 
 document.addEventListener('visibilitychange', () => {
   last = 0;
   event('page.state', document.hidden ? 'The page is hidden' : 'The page is back');
-  if (document.hidden) flush();
+  if (document.hidden) collect().then(flush);
 });
-addEventListener('pagehide', () => { event('page.state', `The page is closed, after ${frames} frames`); flush(); });
+addEventListener('pagehide', () => { event('page.state', `The page is closed, after ${frames} frames`); slow.splice(0).forEach((e) => sendSlow(e)); flush(); });
 // The game writes its memory card without a word: look at the files' time.
 let card = 0;
 setInterval(() => {
@@ -234,7 +306,34 @@ setInterval(() => {
   card = newest || 1;
 }, 2000);
 
+// A frame that never ends has no span: say so while the page still runs.
+let stuck = false;
+setInterval(() => {
+  const still = last && performance.now() - last > STUCK;
+  if (still && !stuck) problem('game.stuck', 'ERROR', `No frame for ${STUCK / 1000} seconds`);
+  stuck = still;
+}, 1000);
+
+// Phones that get the whole screen as video. Asked for now and then, not when metrics are
+// sent: the last sending, as the page closes, cannot wait for an answer.
+const videos = new Map();                        // by the phone's number: { pc, sent, lost, rtt }
+setInterval(async () => {
+  for (const [n, v] of videos) {
+    if (v.pc.connectionState !== 'connected') { videos.delete(n); event('phone.video', `Phone ${n + 1}: video ended`, { 'fsa.phone': n + 1 }); continue; }
+    for (const s of (await v.pc.getStats()).values()) {
+      if (s.kind !== 'video') continue;
+      if (s.type === 'outbound-rtp') v.sent = s.framesSent;
+      if (s.type === 'remote-inbound-rtp') { v.lost = s.packetsLost; v.rtt = s.roundTripTime; }
+    }
+  }
+}, 2000);
+const ofVideo = (what) => (r) => { for (const [n, v] of videos) if (v[what] !== undefined) r.observe(v[what], { 'fsa.phone': n + 1 }); };
+meter.createObservableCounter('fsa.phone.video.frames', { unit: '{frame}' }).addCallback(ofVideo('sent'));
+meter.createObservableCounter('fsa.phone.video.lost', { unit: '{packet}' }).addCallback(ofVideo('lost'));
+meter.createObservableGauge('fsa.phone.video.rtt', { unit: 's' }).addCallback(ofVideo('rtt'));
+
 window.fsaOtel = {
+  video(seat, pc) { videos.set(seat.n, { pc }); event('phone.video', `Phone ${seat.n + 1} gets video`, { 'fsa.phone': seat.n + 1 }); },
   crash,
   line(text) { const l = LINES.find(([is]) => is.test(text)); if (l) problem(l[1], l[2], text); },     // index.html, log()
   // phones.js. n: the phone's number, from 0.
@@ -248,7 +347,13 @@ window.fsaOtel = {
     event('game.disc', `Disc opened, ${Math.round((disc.size || 0) / 1048576)} MB`);
     const inner = disc.read.bind(disc);
     disc.read = async (offset, length) => {
-      const t = performance.now(), got = await inner(offset, length), now = performance.now();
+      const t = performance.now();
+      let got;
+      try { got = await inner(offset, length); } catch (e) {
+        problem('disc.error', 'ERROR', `A disc read failed: ${e}`, { 'fsa.offset': offset, 'fsa.length': length });
+        throw e;
+      }
+      const now = performance.now();
       reads.record((now - t) / 1000, where); read.add(got.length, where);
       if (now - t > SLOW_READ) performance.measure('fsa:disc.read', { start: t, end: now, detail: { ...where, 'fsa.offset': offset, 'fsa.length': length } });
       return got;

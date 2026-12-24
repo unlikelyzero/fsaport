@@ -16,7 +16,10 @@ TEST_DEPS := tests/playwright/node_modules/.package-lock.json
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN)
 
 EM := . "$(EMSDK)/emsdk_env.sh" >/dev/null 2>&1 || { echo "no emscripten in $(EMSDK): make EMSDK=/path/to/emsdk"; exit 1; };
-SERVE = python3 tools/serve.py --port $(PORT) --dir $(BUILD) $(if $(ISO),--iso "$(ISO)") $(if $(PHONES),--phones)
+UV := $(shell command -v uv)
+# With OpenTelemetry's Python kit, kept apart from this computer's Python; without uv only the page records.
+OTEL_PYTHON := $(if $(UV),uv run -q --no-project --with-requirements tools/otel-requirements.txt )python3
+SERVE = tools/serve.py --port $(PORT) --dir $(BUILD) $(if $(ISO),--iso "$(ISO)") $(if $(PHONES),--phones)
 COMPOSE := docker compose -f tools/grafana/compose.yaml
 OPEN = @echo "game: http://127.0.0.1:$(PORT)/$(if $(ISO),?iso=local.iso)"
 
@@ -62,7 +65,7 @@ check-iso:
 
 serve: need-port check-iso game ## build the game, then serve it (PORT=8790, PHONES=1)
 	$(OPEN)
-	$(SERVE)
+	python3 $(SERVE)
 
 symbol: ## the source line of a stack's offset: make symbol AT=0x3cb690
 	@test -n "$(AT)" || { echo "which offset? make symbol AT=0x3cb690"; exit 1; }
@@ -71,7 +74,7 @@ symbol: ## the source line of a stack's offset: make symbol AT=0x3cb690
 # docs/OBSERVABILITY.md
 record: need-port check-iso game telemetry grafana ## like serve, and record every game played in Grafana
 	$(OPEN)
-	$(SERVE) --otel
+	$(OTEL_PYTHON) $(SERVE) --otel
 
 record-cpp: ## record with the C++ trial build, in build/otel-cpp
 	$(MAKE) record BUILD=build/otel-cpp CMAKE_FLAGS=-DFSA_OTEL_CPP=ON

@@ -42,7 +42,7 @@ Module.fsaAudio = {
     this.analyser.fftSize = 2048;
     this.out.connect(this.analyser);
     this.analyser.connect(this.ctx.destination);
-    this.ctx.onstatechange = () => console.log('[audio] AudioContext ' + this.ctx.state + ' at ' + this.ctx.sampleRate + ' Hz');
+    this.ctx.onstatechange = () => (window.fsaLog || console.log)('[audio] AudioContext ' + this.ctx.state + ' at ' + this.ctx.sampleRate + ' Hz');
   },
 
   // From a user gesture: create/resume the context (iOS also wants a sound

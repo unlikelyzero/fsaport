@@ -11,10 +11,11 @@ services:
     image: grafana/otel-lgtm:0.44.0
     environment:
       PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=1y   # its own default is 15 days
-    ports: ["127.0.0.1:3000:3000", "127.0.0.1:4318:4318"]
+    ports: ["127.0.0.1:3000:3000", "127.0.0.1:4318:4318", "127.0.0.1:4040:4040"]   # Grafana, the collector, Pyroscope
     volumes:
       - data:/data
-      - ./dashboard.json:/otel-lgtm/grafana/conf/provisioning/dashboards/fsaport/fsaport.json:ro
+      # The folder, not the file: git and editors replace a file, and Docker would keep the old one.
+      - .:/otel-lgtm/grafana/conf/provisioning/dashboards/fsaport:ro
       - ./dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/fsaport.yaml:ro
 volumes:
   data:
