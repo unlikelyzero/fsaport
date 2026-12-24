@@ -24,7 +24,7 @@ COMPOSE := docker compose -f tools/grafana/compose.yaml
 OPEN = @echo "game: http://127.0.0.1:$(PORT)/$(if $(ISO),?iso=local.iso)"
 
 .DEFAULT_GOAL := help
-.PHONY: help disc all game telemetry serve record record-cpp grafana grafana-stop test test-record need-iso check-iso need-port symbol compile assets clean
+.PHONY: help disc all game telemetry serve perf record record-cpp grafana grafana-stop test test-record need-iso check-iso need-port symbol compile assets clean
 
 help: ## list the targets
 	@grep -hE '^[a-z%-]+:.*## ' $(firstword $(filter %Makefile,$(MAKEFILE_LIST))) | awk -F ':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -104,6 +104,9 @@ need-iso: check-iso
 
 test-record: need-iso all grafana ## with a disc: plays the real game and checks that Grafana got it
 	$(PLAYWRIGHT) --project=parts otel.spec.mjs -g "arrives in Grafana"
+
+perf: need-iso all ## with a disc: how long each stage's frames take, and in which functions (T="0-1 3-0" for some)
+	cd tests/playwright && FSA_DIR=$(BUILD) FSA_ISO="$(ISO)" node perf.mjs $(T)
 
 test-%: need-iso all ## with a disc: test-fast, test-legit or test-parts (T="name" for one)
 	@mkdir -p $(BUILD)/scripts && cp tools/harness_scripts/*.json $(BUILD)/scripts/

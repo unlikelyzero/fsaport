@@ -22,6 +22,7 @@ add a target when a new command is worth keeping.
 | `make test` | the tests that need no disc; run it before saying a change works |
 | `make test-fast`, `test-legit`, `test-parts` | the tests that play the game; need a disc. `T="name"` runs one |
 | `make test-record` | plays the real game into Grafana and checks that it arrived; needs a disc and Docker |
+| `make perf` | plays the same moves in every stage: ms a frame beside the last run's, and the functions they went to; needs a disc. `T="0-1 3-0"` for some stages |
 | `make symbol AT=0x3cb690` | the source line of an offset in a crash's stack |
 | `make compile` | compiles every unit without linking |
 

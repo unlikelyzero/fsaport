@@ -34,9 +34,9 @@ export class Game {
 
   // Load the page, run a harness script to its end (docs/HARNESS.md), then
   // take over the pad with the game paused.
-  async start({ script, stage, save, hearts } = {}) {
+  async start({ script, stage, save, hearts, players } = {}) {
     this.hearts = hearts;  // keep them full (fsa_test_heal)
-    const q = new URLSearchParams({ iso: 'local.iso', coop: '0' });  // co-op reads its devices by the clock, not by the read
+    const q = new URLSearchParams({ iso: 'local.iso', coop: String(players || 0) });  // co-op reads its devices by the clock, not by the read
     if (!process.env.WATCH) q.set('fast', '1');
     if (!save) q.set('nosave', '1');
     if (script) q.set('script', script);

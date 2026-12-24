@@ -186,6 +186,58 @@ through the collector, because OpenTelemetry's JavaScript kit has no profiles ye
   uses the source map of the build in `build/web`, so it must be the build that was played.
   The line is where the function begins. Library code has none.
 
+### Asking from the terminal: `gcx`
+
+[`gcx`](https://github.com/grafana/gcx) (`brew install gcx`) asks Grafana for what is recorded.
+It is optional. **It reports its own use to Grafana Labs unless told not to**, so before its
+first run put this in `~/.config/gcx/config.yaml`; our Grafana needs no login:
+
+```yaml
+version: 1
+diagnostics: { telemetry: disabled }
+stacks:
+  fsaport: { grafana: { server: "http://127.0.0.1:3000", org-id: 1 } }
+contexts:
+  fsaport:
+    stack: fsaport
+    datasources: { prometheus: prometheus, loki: loki, tempo: tempo, pyroscope: pyroscope }
+current-context: fsaport
+```
+
+```sh
+gcx profiles query '{service_name="fsaport"}' --profile-type process_cpu:cpu:nanoseconds:cpu:nanoseconds --since 1h -o table
+gcx traces query '{name="frame.slow"}' --since 1h -o table
+gcx logs query '{service_name="fsaport"} | fsa_event="game.error"' --since 1h -o table
+```
+
+Add `deployment_environment_name="play"` to leave out the tests' games.
+
+### What is slow in general: `make perf`
+
+`tests/playwright/perf.mjs` opens each stage, plays the same moves in it as fast as the
+computer can, and prints the milliseconds of work a frame took, and in which functions.
+A frame at normal speed has 16.7. The moves are the same every time, so run it before and
+after a change, with nothing else running: the last run's times are shown beside the new
+ones, and every run is kept in `build/perf`. It counts the processor's work only, not the
+graphics card's.
+`LOG=1` also shows what ran in each late frame.
+
+Found on 24 December 2026 (M4 Pro):
+
+- One player walking: 1.2 to 2.0 ms a frame in every stage, 0.3 to 0.7 ms on the graphics
+  card. Four players (`PLAYERS=4`, five stages): 1.6 to 2.1 ms.
+- Late are the first two frames of a stage, 15 to 25 ms, when the page has just been opened.
+  About half of that is Chrome compiling some 560 functions on their first use (a Chrome
+  trace shows them as `wasm.CompileLazy`). The profiler cannot see this: it puts the
+  time on whichever function runs next, such as the one that writes the log. Later
+  stages in the same page open in 5 to 8 ms, so in play it happens once.
+- `OSGetTime` worked out the time zone on every call: 8% of the busy time at normal speed.
+  Now once. `make perf` did not show it, because its fast mode has a clock of its own.
+- At normal speed a frame takes 4 to 5 ms and not 1.6: probably because the processor
+  slows down when it is mostly idle. Compare fast runs with fast runs only.
+
+Not measured: bosses, caves, the loading before a stage's first frame, slower computers.
+
 ### The server, this computer and Chrome
 
 `make record` also records these (`tools/telemetry.py`, service `fsaport-server`), with
