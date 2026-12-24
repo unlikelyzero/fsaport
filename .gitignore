@@ -19,3 +19,4 @@ node_modules/
 
 # Screenshots: no pictures of the game in the repo.
 *.png
+/tests/playwright/test-results/

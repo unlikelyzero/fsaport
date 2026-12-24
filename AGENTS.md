@@ -49,6 +49,13 @@ another disc once. They can also stand in `local.mk`, which git ignores.
   fingerprint (`mask` in `platform/otel/otel.js`): recordings end up in screenshots.
 - **Host code must not allocate from the game's heaps**: put a `HostAllocScope`
   (`platform/platform.h`) around C++ library calls made on a game thread.
+- **Name the fork in every `gh` command**: `--repo unlikelyzero/fsaport`. Without it `gh`
+  picks the original project.
+- **Measure speed with nothing else running**: other games cause false stalls of 40 to
+  100 ms. The system also keeps compiled shaders, so a second run hides the freeze a new
+  player sees when a stage first opens.
+- **When a recorded route fails, replay it on the build it was recorded with** before
+  blaming the game. If it fails there too, the route or the test is at fault.
 
 ## Where to read
 
