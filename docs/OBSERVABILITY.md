@@ -23,8 +23,8 @@ arrive every 10 seconds.
 - Recordings live in the Docker volume `fsaport-otel_data`: numbers for a year,
   traces for about two weeks (Tempo's default). `make grafana-stop`
   keeps them; `docker compose -f tools/grafana/compose.yaml down --volumes` deletes them.
-- The dashboard shows games played by a person; **Played by** at the top switches to
-  those a test played. The page knows by itself: `navigator.webdriver` is on under Playwright.
+- The dashboard shows every game; **Played by** at the top narrows it to those played by
+  a person, or by a test. The page knows by itself: `navigator.webdriver` is on under Playwright.
 - The dashboard is `tools/grafana/dashboard.json`. A change made in Grafana is not
   written back: export it over that file.
 
@@ -413,8 +413,8 @@ Keep it if `thread.wait` explains slow frames in real play. If it does not, dele
 
 ## Not checked
 
-- A long game played by a person. The test plays 20 seconds of stage 0-1, and a real
-  `thread.wait` did not happen in it.
+- A real `thread.wait`: none has happened yet. (A long game is checked: 23 minutes of
+  stage 0-1, played by the bot, arrived with all of its 77,100 frames.)
 - Real phones over Wi-Fi: the tests use a phone page on the same machine.
 
 ## Sources

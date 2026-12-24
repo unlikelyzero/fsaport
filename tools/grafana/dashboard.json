@@ -1214,29 +1214,29 @@
     "name": "who",
     "label": "Played by",
     "type": "custom",
-    "query": "a person : play, a test : test, anyone : .*",
+    "query": "anyone : .*, a person : play, a test : test",
     "options": [
+     {
+      "text": "anyone",
+      "value": ".*",
+      "selected": true
+     },
      {
       "text": "a person",
       "value": "play",
-      "selected": true
+      "selected": false
      },
      {
       "text": "a test",
       "value": "test",
-      "selected": false
-     },
-     {
-      "text": "anyone",
-      "value": ".*",
       "selected": false
      }
     ],
     "multi": false,
     "includeAll": false,
     "current": {
-     "text": "a person",
-     "value": "play"
+     "text": "anyone",
+     "value": ".*"
     }
    },
    {
