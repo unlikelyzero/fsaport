@@ -100,8 +100,16 @@ void platform_frame_end() {
   g_endMsSum += endMs;
   s32 scene[3];
   fsa_harness_scene(scene);
-  fsa_js_frame(t0 - g_frameStart, g_beginMs, endMs, (int)aurora_get_stats()->drawCallCount, scene[0] == 7 ? scene[1] : -1,
-               scene[2], __builtin_popcount(fsa_coop_state() & 15));
+  // Modes below 7 are the title, the menus, the file screens and the map; 7 is playing
+  // and the rest (8 to 22: cutscenes, restarts, the controller window, ...) happen in
+  // a stage. A won one already has the next one's number then, so keep the one played.
+  static s32 stage = -1, level = 0;
+  if (scene[0] < 7)
+    stage = -1;
+  else if (scene[0] == 7 || stage < 0)
+    stage = scene[1], level = scene[2];
+  fsa_js_frame(t0 - g_frameStart, g_beginMs, endMs, (int)aurora_get_stats()->drawCallCount, stage, level,
+               __builtin_popcount(fsa_coop_state() & 15));
   g_inFrame = false;
   if (g_framesDrawn++ < 3)
     platform_log("[vi] frame %u ended\n", g_framesDrawn);

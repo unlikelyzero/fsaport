@@ -112,6 +112,19 @@ AIDCallback AIRegisterDMACallback(AIDCallback cb) {
 u32 AIGetDSPSampleRate() { return g_dspRate; }
 void AISetDSPSampleRate(u32 rate) { g_dspRate = rate; }
 
+// Lockstep at normal speed (a bot playing while someone watches): alarms wait for
+// the retraces, which stop while the bot thinks, and the sound would stop with them.
+// The page calls this when the sound queue runs low (platform/web/fsa_sched.js).
+EMSCRIPTEN_KEEPALIVE void fsa_audio_service() {
+  if (!platform_lockstep() || !g_alarmSet || !platform_is_idle())
+    return;
+  platform_interrupt_enter();
+  OSCancelAlarm(&g_alarm);
+  dma_interrupt(&g_alarm, nullptr);
+  platform_interrupt_leave();
+  platform_kick();
+}
+
 // For the page / debugging: blocks handed out so far.
 EMSCRIPTEN_KEEPALIVE u32 fsa_audio_blocks() { return g_dmaTicks; }
 
