@@ -187,7 +187,7 @@ const LINES = [
   [/^\[gba\] .*plugged/, 'game.gba', 'INFO'],
   [/^\[page\] (frozen|resumed)/, 'page.state', 'INFO'],
 ];
-const PHONE_LOST = { 1001: 'its page was closed or hidden', silent: 'nothing heard from it for 8 seconds', cut: 'the connection broke', relay: 'the game page lost the server' };
+const PHONE_LOST = { 1001: 'its page was closed or hidden', hidden: 'its screen locked, or another app was opened', silent: 'nothing heard from it for 8 seconds', cut: 'the connection broke', relay: 'the game page lost the server' };
 function crash(error) {
   if (!logRoom()) return;
   const e = error instanceof Error ? error : { name: typeof error, message: String(error), stack: '' };

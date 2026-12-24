@@ -20,7 +20,7 @@
   const canvas = document.getElementById('canvas');
   // n: the relay's number for the phone. here: connected now. plugged: still on the
   // co-op list. player: whose Link it moves, -1 before the game runs.
-  const seats = [0, 1, 2, 3].map((n) => ({ n, here: false, plugged: false, player: -1, told: -1, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false, whole: false, pc: null }));
+  const seats = [0, 1, 2, 3].map((n) => ({ n, here: false, plugged: false, player: -1, told: -1, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false, hidden: false, hurry: -1, whole: false, pc: null }));
   let ws = null, url = '', far = '', warn = '', panel = null, last = 0;
 
   // A GBA has no stick: the pad walks. L with a direction makes a formation, L alone
@@ -53,6 +53,7 @@
   function setKeys(seat, keys) {
     const now = performance.now();
     for (let bit = 1; bit <= KEY.L; bit <<= 1) if (keys & bit & ~seat.keys) seat.since[bit] = now;
+    if (keys !== seat.keys && window.Module?.calledRun) seat.hurry = Module._fsa_harness_reads();
     seat.keys = keys;
     apply(seat);
   }
@@ -65,18 +66,18 @@
     if (refused) { window.fsaOtel?.phoneRefused(+refused[1]); return; }
     const trouble = /^([0-3]) e (.{1,600})$/.exec(text);
     if (trouble) { window.fsaOtel?.phoneError(+trouble[1], trouble[2]); return; }
-    const m = /^([0-3]) (join|leave(?: \w{1,8})?|whole [01]|k(?: (\d{1,6}))?|p|i (\d{1,4})(?: (\d{1,9}))?)$/.exec(text);
+    const m = /^([0-3]) (join|leave(?: \w{1,8})?|whole [01]|hidden [01]|k(?: (\d{1,6}))?|p|i (\d{1,4})(?: (\d{1,9}))?)$/.exec(text);
     if (!m) return;
     const seat = seats[+m[1]];
     if (m[2] === 'join') {
       clearTimeout(seat.away);
       hangUp(seat);
       if (seat.lost) { window.fsaOtel?.phoneBack(seat.n, performance.now() - seat.lost); seat.lost = 0; } else if (!seat.here) window.fsaOtel?.phoneJoined(seat.n);
-      Object.assign(seat, { here: true, whole: false, plugged: true, told: -1, keys: 0, since: {}, ready: true, sent: 0, press: null });
+      Object.assign(seat, { here: true, whole: false, plugged: true, told: -1, keys: 0, since: {}, ready: true, hidden: false, hurry: -1, sent: 0, press: null });
       apply(seat); draw();
     } else if (m[2].startsWith('leave')) {
       hangUp(seat);
-      if (seat.here) { window.fsaOtel?.phoneLost(seat.n, m[2].slice(6) || 'cut'); seat.lost = performance.now(); }
+      if (seat.here) { window.fsaOtel?.phoneLost(seat.n, seat.hidden && !/\d/.test(m[2]) ? 'hidden' : m[2].slice(6) || 'cut'); seat.lost = performance.now(); }
       Object.assign(seat, { here: false, keys: 0, since: {}, ready: false });
       apply(seat);             // let go of everything now, give the Link up if it stays away
       seat.away = setTimeout(() => { seat.plugged = false; apply(seat); draw(); }, AWAY);
@@ -84,6 +85,8 @@
     } else if (m[2][0] === 'w') {
       seat.whole = m[2] === 'whole 1';
       if (!seat.whole) hangUp(seat);
+    } else if (m[2][0] === 'h') {
+      seat.hidden = m[2] === 'hidden 1';
     } else if (m[2][0] === 'k') {
       seat.ready = true;
       if (window.fsaOtel && seat.sent && seat.player >= 0) {
@@ -115,29 +118,45 @@
     };
   }
 
-  function sendView(seat) {
+  // Reading a picture back from the graphics card and making a JPEG of it takes some
+  // milliseconds, which the game would wait for: a worker does both.
+  const encoder = new Worker(URL.createObjectURL(new Blob([`
+    const c = new OffscreenCanvas(${VIEW_W}, ${VIEW_H}), g = c.getContext('2d');
+    onmessage = async ({ data: [n, img, smooth] }) => {
+      try {
+        // Fit the piece in the screen, whatever its shape.
+        const s = Math.min(c.width / img.width, c.height / img.height), w = img.width * s, h = img.height * s;
+        g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+        g.imageSmoothingEnabled = smooth;
+        g.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
+        img.close();
+        postMessage([n, await c.convertToBlob({ type: 'image/jpeg', quality: 0.7 })]);
+      } catch (e) { postMessage([n, null]); }
+    };`], { type: 'text/javascript' })));
+  encoder.onmessage = ({ data: [n, blob] }) => {
+    const seat = seats[n], press = seat.busy.press;
+    seat.busy = false;
+    if (!blob) { seat.ready = true; return; }
+    if (!seat.here || !ws || ws.readyState !== 1) return;
+    seat.sent = performance.now();
+    if (press) { press.sent = seat.sent; ws.send(`${n} {"seen":${press.n}}`); }
+    ws.send(new Blob([new Uint8Array([n]), blob]));
+  };
+
+  async function sendView(seat) {
     if (!seat.ready || seat.busy) return;
     const room = window.fsaCoopViews?.room(seat.player);
     const p = Module._fsa_phone_view(Math.max(seat.player, 0)) >> 2, [, x, y, w, h] = room || seat.whole ? [0, 0, 0, 1000, 1000] : HEAP32.subarray(p, p + 5);
     const from = room || canvas, W = from.width / 1000, H = from.height / 1000;
-    const c = seat.canvas || (seat.canvas = Object.assign(document.createElement('canvas'), { width: VIEW_W, height: VIEW_H }));
-    const g = c.getContext('2d');
-    // Fit the piece in the screen, whatever its shape.
-    const s = Math.min(VIEW_W / (w * W), VIEW_H / (h * H)), dw = w * W * s, dh = h * H * s;
-    g.fillStyle = '#000'; g.fillRect(0, 0, VIEW_W, VIEW_H);
-    g.imageSmoothingEnabled = !room;                    // a GBA's own pixels
-    g.drawImage(from, x * W, y * H, w * W, h * H, (VIEW_W - dw) / 2, (VIEW_H - dh) / 2, dw, dh);
-    seat.ready = false; seat.busy = true;
+    seat.ready = false; seat.hurry = -1;
     // The first picture since the game read the pad again can show the press.
     const press = seat.press && !seat.press.taken && Module._fsa_harness_reads() !== seat.press.reads ? seat.press : null;
     if (press) press.taken = performance.now();
-    c.toBlob((blob) => {
-      seat.busy = false;
-      if (!blob || !seat.here || !ws || ws.readyState !== 1) return;
-      seat.sent = performance.now();
-      if (press) { press.sent = seat.sent; ws.send(`${seat.n} {"seen":${press.n}}`); }
-      ws.send(new Blob([new Uint8Array([seat.n]), blob]));
-    }, 'image/jpeg', 0.7);
+    seat.busy = { press };
+    try {
+      const img = await createImageBitmap(from, Math.round(x * W), Math.round(y * H), Math.max(1, Math.round(w * W)), Math.max(1, Math.round(h * H)));
+      encoder.postMessage([seat.n, img, !room], [img]);   // a GBA's own pixels stay sharp
+    } catch { seat.busy = false; seat.ready = true; }     // the next frame tries again
   }
 
   //---- the whole screen, as video with sound ------------------------------
@@ -300,11 +319,12 @@
     setInterval(tell, 200);
     afterFrame(() => {
       const now = performance.now();
-      if (now - last < FRAME) return;
       if (!Module.calledRun || !canvas.width) return;
-      last = now;
+      const due = now - last >= FRAME, reads = Module._fsa_harness_reads();
+      if (due) last = now;
       for (const s of seats) {
-        if (!s.here) continue;
+        // What a press did is shown at once, not at the next turn.
+        if (!s.here || !(due || (s.hurry >= 0 && reads !== s.hurry && !live(s)))) continue;
         if (s.pc) paintVideo(s); else if (s.whole) call(s);
         if (!live(s)) sendView(s);
       }

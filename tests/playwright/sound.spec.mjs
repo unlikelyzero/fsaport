@@ -45,3 +45,33 @@ test('a hitch costs one gap in the sound, and the next one like it none', async 
   expect(gaps.at(-1), String(gaps)).toBeLessThanOrEqual(2);
   expect(gaps.at(-1), String(gaps)).toBe(gaps[2]);
 });
+
+test('the game plays on while a new shader compiles', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.slow = 0; window.at = [];
+    const make = GPUDevice.prototype.createRenderPipelineAsync;
+    GPUDevice.prototype.createRenderPipelineAsync = async function (d) {   // once the stage is open: 0.4 s each
+      const made = await make.call(this, d);
+      if (at.length > 155) { slow++; await new Promise((r) => setTimeout(r, 400)); }
+      return made;
+    };
+    const wait = setInterval(() => {
+      if (!window.Module?.fsaClock) return;
+      clearInterval(wait); Module.fsaFrame = () => at.push(performance.now());
+    }, 2);
+  });
+  await page.goto('/?iso=local.iso&nosave=1&coop=3&stage=8-3');
+  await page.waitForFunction(() => at.length > 157, null, { timeout: 60_000 });
+  await page.evaluate(() => { window.from = at.length; });
+  for (let i = 0; i < 40 && (i < 12 || !(await page.evaluate(() => slow))); i++) {    // walk and strike until something new is drawn
+    await page.keyboard.down('Key' + 'DSAW'[i % 4]);
+    await page.waitForTimeout(400);
+    await page.keyboard.press('ShiftLeft', { delay: 60 });
+    await page.keyboard.press('Space', { delay: 60 });
+    for (const k of 'DSAW') await page.keyboard.up('Key' + k);
+  }
+  await page.waitForTimeout(600);
+  const [n, longest] = await page.evaluate(() => [slow, Math.max(...at.slice(from).map((t, i) => t - at[from + i - 1]))]);
+  expect(n).toBeGreaterThan(0);
+  expect(longest).toBeLessThan(300);
+});

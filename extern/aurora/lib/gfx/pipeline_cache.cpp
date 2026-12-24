@@ -17,6 +17,9 @@
 #include <absl/container/flat_hash_set.h>
 #include <fmt/format.h>
 #include <tracy/Tracy.hpp>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 namespace aurora::gfx {
 static Module Log("aurora::gfx::pipeline_cache");
@@ -76,6 +79,12 @@ uint32_t frames_since_summary = 0;
 #ifdef __EMSCRIPTEN__
 static PipelineRef g_compilingRef;
 static std::vector<wgpu::Future> g_compiling;
+static size_t g_compilingLeft = 0;
+// This many new ones in a frame is a scene opening: nothing moves yet, so wait for them.
+constexpr size_t WaitForPipelines = 8;
+
+// Scripted and recorded runs always wait, so their pictures do not depend on the computer.
+EM_JS(bool, fsa_js_lockstep, (), { return !!Module.fsaClock.lockstep; });
 #endif
 static std::thread g_pipelineThread;
 static std::atomic_bool g_pipelineThreadEnd = false;
@@ -674,6 +683,11 @@ void begin_pipeline_frame() {
   if (!g_hasPipelineThread) {
     g_pipelinesPerFrame = 0;
   }
+#ifdef __EMSCRIPTEN__
+  if (g_compilingLeft != 0) {
+    webgpu::g_instance.ProcessEvents();  // takes in those that are done
+  }
+#endif
 }
 
 #ifdef __EMSCRIPTEN__
@@ -687,10 +701,13 @@ void begin_pipeline_frame() {
 // glyphs). Force-build everything; the alternative is permanently
 // broken rendering for the pipelines that didn't fit in the budget.
 //
-// fsaport: GX pipelines compile side by side (compile_pipeline) and the frame waits for
-// them here, as for a disc read. One by one, the 55 that a stage opens with took 1.7 s
-// on a computer that had never seen them; together 0.3 s.
+// fsaport: GX pipelines compile side by side (compile_pipeline). When a scene opens the
+// frame waits for them here, as for a disc read. One by one, the 55 that a stage opens
+// with took 1.7 s on a computer that had never seen them; together 0.3 s. A few in the
+// middle of play are not waited for: that froze the game for 50 to 200 ms each time.
+// What they draw is left out until they are there, as on a desktop.
 static void drain_all_pending_pipelines_emscripten() {
+  const size_t before = g_compiling.size();
   while (true) {
     PendingPipeline pending;
     {
@@ -718,6 +735,14 @@ static void drain_all_pending_pipelines_emscripten() {
     ++diag::pipelines_drained_this_frame;
     ++diag::total_pipelines_created;
   }
+  if (g_compilingLeft == 0) {
+    g_compiling.clear();
+    return;
+  }
+  const size_t added = g_compiling.size() - before;
+  if (added < WaitForPipelines && !fsa_js_lockstep()) {
+    return;
+  }
   for (const auto future : g_compiling) {
     if (webgpu::g_instance.WaitAny(future, 60'000'000'000) != wgpu::WaitStatus::Success) {
       Log.error("A pipeline did not compile in time");
@@ -727,10 +752,12 @@ static void drain_all_pending_pipelines_emscripten() {
 }
 
 void compile_pipeline(const wgpu::RenderPipelineDescriptor& descriptor) {
+  ++g_compilingLeft;
   g_compiling.push_back(webgpu::g_device.CreateRenderPipelineAsync(
-      &descriptor, wgpu::CallbackMode::WaitAnyOnly,
+      &descriptor, wgpu::CallbackMode::AllowProcessEvents,
       [ref = g_compilingRef](wgpu::CreatePipelineAsyncStatus status, wgpu::RenderPipeline pipeline,
                              wgpu::StringView message) {
+        --g_compilingLeft;
         if (status == wgpu::CreatePipelineAsyncStatus::Success) {
           g_pipelines[ref].pipeline = std::move(pipeline);
         } else {
