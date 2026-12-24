@@ -674,7 +674,7 @@ Module.fsaCoopInit = function () {
       if (here.length) layout(here);
     }
     setInterval(draw, 50);
-    window.fsaCoopViews = { room: (p) => (panes[p].live ? panes[p].canvas : null), mode: (m) => { if (m) vmode = m; return vmode; } };
+    window.fsaCoopViews = { room: (p) => (panes[p]?.live ? panes[p].canvas : null), mode: (m) => { if (m) vmode = m; return vmode; } };
   }
 
   window.fsaCoop = {

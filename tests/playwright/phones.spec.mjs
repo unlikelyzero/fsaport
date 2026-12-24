@@ -59,6 +59,7 @@ test('four phones each move their own Link and see their own part of the picture
 
   await startStage('0-1');
   await host.waitForTimeout(6000);                     // the stage's opening
+  expect(await host.evaluate(() => fsaCoopViews.room(-1))).toBeNull();   // a phone that is no player yet
   for (const [i, p] of phones.entries()) await seated(p, i);
   const before = await views();
   expect(before.map((v) => v[0])).toEqual([1, 1, 1, 1]);
