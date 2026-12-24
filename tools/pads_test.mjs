@@ -75,6 +75,7 @@ const LAYOUT_CASES = [
   [pad('054c-0ce6-DualSense Wireless Controller', '', 15, 6), 'Win32', 'ps-hid'],
   [pad('057e-2009-Pro Controller', '', 14, 6), 'Linux', 'switch-linux'],
   [pad('057e-2009-Pro Controller', '', 14, 4), 'MacIntel', 'switch-hid'],
+  [pad('Switch 2 Pro Controller (Vendor: 057e Product: 2069)', '', 21, 6), 'MacIntel', 'switch2-hid'],
   [pad('057e-2006-Joy-Con (L)', '', 16, 0), 'Win32', 'joycon-l'],
   [pad('2dc8-6101-8BitDo Pro 2', '', 15, 6), 'Linux', '8bitdo-linux'],
   [pad('2dc8-6101-8BitDo Pro 2', '', 15, 6), 'Win32', '8bitdo-hid'],
@@ -248,6 +249,19 @@ for (const [name, L] of Object.entries(F.LAYOUTS)) {
   ok(at(0.9), 'trigger: 90% clicks');
   ok(at(0.82), 'trigger: held above 80% stays clicked');
   ok(!at(0.78), 'trigger: below 80% releases');
+}
+// --- Switch 2 Pro ---
+{
+  const id = 'Switch 2 Pro Controller (Vendor: 057e Product: 2069)';
+  const r = gc(pad(id, '', 21, 6, { b: { 6: 1, 5: 1 }, a: { 1: 1, 3: 1 } }), 'MacIntel');
+  eq([r.st.buttons, r.st.tr, r.st.sy > 100, r.st.cx > 100], [P.START | P.R, 255, true, true], 'switch2: + -> Start, ZR -> R, stick up is up, right stick on axis 3');
+  const sent = [];
+  const dev = { opened: false, configuration: null, open: async () => { dev.opened = true; }, claimInterface: async (n) => sent.push(n),
+    selectConfiguration: async () => { dev.configuration = { interfaces: [{ interfaceNumber: 1, claimed: false, alternate: { endpoints: [
+      { type: 'bulk', direction: 'out', endpointNumber: 2 }, { type: 'bulk', direction: 'in', endpointNumber: 2 }] } }] }; },
+    transferOut: async (n, d) => sent.push([n, d.length === d[5] + 8]), transferIn: () => new Promise(() => {}) };
+  await F.wakeSwitch2(dev);
+  ok(sent[0] === 1 && sent.length === 11 && sent.slice(1).every(([n, whole]) => n === 2 && whole), 'switch2: wakes with whole commands, answered or not');
 }
 // --- the hat axis decoder ---
 eq([F.hatDir(9 / 7), F.hatDir(0), F.hatDir(-1), F.hatDir(1)], [[0, 0], [0, 0], [0, -1], [-1, -1]], 'hatDir: rest 9/7, unreported 0, up, up-left');

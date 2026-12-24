@@ -363,6 +363,30 @@ Module.fsaCoopInit = function () {
     if (d && !d.lostAt) { d.lostAt = now(); rumbleStop(d); d.gp = null; }
   });
 
+  // --- Switch 2 Pro Controllers over USB ------------------------------------------
+  // They send nothing until woken (FsaPads.wakeSwitch2). Chrome asks once which
+  // USB device the page may use, and only after a click; later it is remembered.
+  const isSwitch2 = (dev) => dev.vendorId === 0x057e && dev.productId === parseInt(FsaPads.SWITCH2_PRO, 16);
+  const woken = new Set();
+  const canWake = () => !!navigator.usb && (!padSeen ||
+    [...navigator.getGamepads()].filter((gp) => gp && FsaPads.identify(gp).product === FsaPads.SWITCH2_PRO).length > woken.size);
+  async function wake(dev) {
+    if (!isSwitch2(dev)) return;
+    try { await FsaPads.wakeSwitch2(dev); woken.add(dev); log('Switch 2 Pro Controller woken'); }
+    catch (e) { log(`Switch 2 Pro Controller not woken: ${e.message}`); }
+  }
+  async function wakeAsk() {
+    let dev;
+    try { dev = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x057e, productId: parseInt(FsaPads.SWITCH2_PRO, 16) }] }); }
+    catch (e) { log(`Switch 2 Pro Controller not chosen: ${e.message}`); return; }
+    await wake(dev);
+  }
+  if (navigator.usb) {
+    navigator.usb.getDevices().then((l) => l.forEach(wake), () => {});
+    navigator.usb.addEventListener('connect', (e) => wake(e.device));
+    navigator.usb.addEventListener('disconnect', (e) => woken.delete(e.device));
+  }
+
   // --- Rumble ---------------------------------------------------------------------
   // The game's motor commands per port (Module.fsaPadMotor, from
   // platform/coop.cpp's hook in Aurora's PADControlMotor; PAD_MOTOR_STOP 0,
@@ -450,7 +474,7 @@ Module.fsaCoopInit = function () {
       if (s === 0 && !id) dev = dev + (devs.size > 1 ? ' (all free devices)' : '');
       rows.push([s, dev, !id && s > 0]);
     }
-    const key = JSON.stringify(rows) + (now() < hintUntil) + padSeen + rumbleOn + !!testPanel;
+    const key = JSON.stringify(rows) + (now() < hintUntil) + padSeen + rumbleOn + !!testPanel + canWake();
     if (key === lastRoster && !force) return;
     lastRoster = key;
     box.replaceChildren();
@@ -485,6 +509,7 @@ Module.fsaCoopInit = function () {
       btn('+ Join', 'A new player with the touch pad (or press Start / Guide on a gamepad, ; on the keyboard)',
           () => { if (!join(touch)) { const d = [...devs.values()].find((x) => x.slot < 0 && x.id !== p1Recent); if (d) join(d); } });
     if (padSeen) btn(rumbleOn ? 'Rumble on' : 'Rumble off', 'Controller rumble (?rumble=0 turns it off)', () => setRumble(!rumbleOn), rumbleOn);
+    if (canWake()) btn('Wake Switch 2 pad', 'A Switch 2 Pro Controller on a USB cable stays silent until the page wakes it: choose it in the list', wakeAsk);
     btn('Pads', 'Controller test: each pad\'s raw buttons and axes and what the game gets', () => padtest(!testPanel), !!testPanel);
     box.append(bar);
     // Browsers show no gamepad to a page until one of its buttons is pressed.
