@@ -47,7 +47,10 @@ static bool g_hasPipelineThread = false;
 static bool g_pipelineFrameActive = false;
 static size_t g_pipelinesPerFrame = 0;
 // For synchronous pipeline fallback (OpenGL)
-#ifdef NDEBUG
+#ifdef __EMSCRIPTEN__
+// fsaport: all of them wait for the end of the frame, which compiles them at the same time.
+constexpr size_t BuildPipelinesPerFrame = 0;
+#elif defined(NDEBUG)
 constexpr size_t BuildPipelinesPerFrame = 5;
 #else
 constexpr size_t BuildPipelinesPerFrame = 1;
@@ -69,6 +72,10 @@ uint64_t pipelines_created_this_frame = 0;
 uint64_t pipelines_drained_this_frame = 0;
 uint32_t frames_since_summary = 0;
 }
+#endif
+#ifdef __EMSCRIPTEN__
+static PipelineRef g_compilingRef;
+static std::vector<wgpu::Future> g_compiling;
 #endif
 static std::thread g_pipelineThread;
 static std::atomic_bool g_pipelineThreadEnd = false;
@@ -679,21 +686,27 @@ void begin_pipeline_frame() {
 // dropped (visible as garbled / partially-missing menu text and
 // glyphs). Force-build everything; the alternative is permanently
 // broken rendering for the pipelines that didn't fit in the budget.
+//
+// fsaport: GX pipelines compile side by side (compile_pipeline) and the frame waits for
+// them here, as for a disc read. One by one, the 55 that a stage opens with took 1.7 s
+// on a computer that had never seen them; together 0.3 s.
 static void drain_all_pending_pipelines_emscripten() {
   while (true) {
     PendingPipeline pending;
     {
       std::lock_guard lock{g_pipelineMutex};
       if (g_priorityPipelines.empty() && g_backgroundPipelines.empty()) {
-        return;
+        break;
       }
       auto& source = !g_priorityPipelines.empty() ? g_priorityPipelines : g_backgroundPipelines;
       pending = std::move(source.front());
       source.pop_front();
     }
+    g_compilingRef = pending.hash;
     auto result = pending.create();
     {
       std::lock_guard lock{g_pipelineMutex};
+      // Empty until compile_pipeline's callback fills it in.
       g_pipelines.try_emplace(pending.hash, CachedPipeline{
                                                 .pipeline = std::move(result),
                                                 .firstFrameUsed = pending.firstFrameUsed,
@@ -705,6 +718,25 @@ static void drain_all_pending_pipelines_emscripten() {
     ++diag::pipelines_drained_this_frame;
     ++diag::total_pipelines_created;
   }
+  for (const auto future : g_compiling) {
+    if (webgpu::g_instance.WaitAny(future, 60'000'000'000) != wgpu::WaitStatus::Success) {
+      Log.error("A pipeline did not compile in time");
+    }
+  }
+  g_compiling.clear();
+}
+
+void compile_pipeline(const wgpu::RenderPipelineDescriptor& descriptor) {
+  g_compiling.push_back(webgpu::g_device.CreateRenderPipelineAsync(
+      &descriptor, wgpu::CallbackMode::WaitAnyOnly,
+      [ref = g_compilingRef](wgpu::CreatePipelineAsyncStatus status, wgpu::RenderPipeline pipeline,
+                             wgpu::StringView message) {
+        if (status == wgpu::CreatePipelineAsyncStatus::Success) {
+          g_pipelines[ref].pipeline = std::move(pipeline);
+        } else {
+          Log.error("Pipeline failed to compile: {}", message);
+        }
+      }));
 }
 #endif
 
@@ -747,7 +779,7 @@ void end_pipeline_frame() {
 bool get_pipeline(PipelineRef ref, wgpu::RenderPipeline& pipeline) {
   std::lock_guard guard{g_pipelineMutex};
   const auto it = g_pipelines.find(ref);
-  if (it == g_pipelines.end()) {
+  if (it == g_pipelines.end() || !it->second.pipeline) {
 #ifdef __EMSCRIPTEN__
     ++diag::bind_failures_this_frame;
     ++diag::total_bind_failures;

@@ -474,6 +474,11 @@ struct ShaderInfo {
   std::bitset<MaxIndStages> usedIndStages;
   std::bitset<MaxTextures> sampledIndTextures;
   std::bitset<MaxIndTexMtxs> usedIndTexMtxs;
+  // fsaport: the matrices the shader names (0-9 position, 10-19 texture). With allMtxs it
+  // picks them by vertex, and the uniform holds them all; else only the current position
+  // and normal matrix and these: 0.3 KB a draw for 1.4 KB, most of what a frame uploads.
+  std::bitset<MaxPnMtx + MaxTexMtx> usedMtxs;
+  bool allMtxs = false;
   u32 uniformSize = 0;
   bool usesFog : 1 = false;
   bool lightingEnabled : 1 = false;

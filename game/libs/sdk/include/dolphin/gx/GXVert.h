@@ -30,10 +30,28 @@ typedef union {
 #ifdef FSA_DIAG  // port-only and hot: not counted (docs/DIAGNOSTICS.md)
 #pragma clang attribute push(__attribute__((no_instrument_function)), apply_to = function)
 #endif
-void fsa_gxpipe_u8(unsigned char v);
-void fsa_gxpipe_u16(unsigned short v);
-void fsa_gxpipe_u32(unsigned int v);
-void fsa_gxpipe_f32(float v);
+// Inline while it fits, as a call for every number was a tenth of a frame.
+extern "C++" {
+namespace aurora { namespace gx { namespace fifo { namespace detail {
+extern unsigned char* sBufferData;
+extern unsigned int sBufferSize, sBufferCapacity;
+extern bool sInDisplayList;
+} } } }
+void fsa_gxpipe_slow(unsigned int big, unsigned int bytes);  // a display list, or a full buffer
+template <class T> static inline void fsa_gxpipe_put(T big) {
+  using namespace aurora::gx::fifo::detail;
+  if (!sInDisplayList && sBufferSize + sizeof(T) <= sBufferCapacity) {
+    __builtin_memcpy(sBufferData + sBufferSize, &big, sizeof(T));
+    sBufferSize += sizeof(T);
+  } else {
+    fsa_gxpipe_slow(big, sizeof(T));
+  }
+}
+}
+static inline void fsa_gxpipe_u8(unsigned char v) { fsa_gxpipe_put(v); }
+static inline void fsa_gxpipe_u16(unsigned short v) { fsa_gxpipe_put<unsigned short>(__builtin_bswap16(v)); }
+static inline void fsa_gxpipe_u32(unsigned int v) { fsa_gxpipe_put<unsigned int>(__builtin_bswap32(v)); }
+static inline void fsa_gxpipe_f32(float v) { fsa_gxpipe_u32(__builtin_bit_cast(unsigned int, v)); }
 struct FsaGXPipeU8 { void operator=(unsigned char v) volatile { fsa_gxpipe_u8(v); } };
 struct FsaGXPipeU16 { void operator=(unsigned short v) volatile { fsa_gxpipe_u16(v); } };
 struct FsaGXPipeU32 { void operator=(unsigned int v) volatile { fsa_gxpipe_u32(v); } };

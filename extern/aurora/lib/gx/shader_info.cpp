@@ -195,9 +195,10 @@ ShaderInfo build_shader_info(const ShaderConfig& config) noexcept {
     }
   }
 
-  // 10 position matrices, 10 texture matrices, 10 normal matrices.
-  info.uniformSize += sizeof(Mat3x4<float>) * 30;
-  info.uniformSize += 16; // active PN matrix index + padding
+  info.allMtxs = config.lineMode != 0;
+  for (int attr = GX_VA_PNMTXIDX; attr <= GX_VA_TEX7MTXIDX; ++attr) {
+    info.allMtxs |= info.indexAttr.test(attr);
+  }
 
   for (int i = 0; i < config.tevStageCount; ++i) {
     const auto& stage = config.tevStages[i];
@@ -292,11 +293,16 @@ ShaderInfo build_shader_info(const ShaderConfig& config) noexcept {
       continue;
     }
     const auto& tcg = config.tcgs[i];
+    if ((tcg.type == GX_TG_MTX2x4 || tcg.type == GX_TG_MTX3x4) && tcg.mtx != GX_IDENTITY) {
+      info.usedMtxs.set(tcg.mtx / 3);
+    }
     if (tcg.postMtx != GX_PTIDENTITY) {
       u32 postMtxIdx = (tcg.postMtx - GX_PTTEXMTX0) / 3;
       info.usesPTTexMtx.set(postMtxIdx);
     }
   }
+  // All: 10 position, 10 texture, 10 normal matrices. Else the current position and normal.
+  info.uniformSize += sizeof(Mat3x4<float>) * (info.allMtxs ? 30 : 2 + info.usedMtxs.count());
   if (info.usesPTTexMtx.any())
     info.uniformSize += sizeof(Mat3x4<float>) * MaxPTTexMtx;
   if (config.fogType != GX_FOG_NONE) {
@@ -381,16 +387,26 @@ gfx::Range build_uniform(const ShaderInfo& info, u32 vtxStart, const BindGroupRa
   }
   buf.append(g_gxState.proj);
 
-  for (int i = 0; i < MaxPnMtx; i++) {
-    buf.append(g_gxState.pnMtx[i].pos);
-  }
+  if (info.allMtxs) {
+    for (int i = 0; i < MaxPnMtx; i++) {
+      buf.append(g_gxState.pnMtx[i].pos);
+    }
 
-  for (int i = 0; i < MaxTexMtx; i++) {
-    buf.append(g_gxState.texMtxs[i]);
-  }
+    for (int i = 0; i < MaxTexMtx; i++) {
+      buf.append(g_gxState.texMtxs[i]);
+    }
 
-  for (int i = 0; i < MaxPnMtx; i++) {
-    buf.append(g_gxState.pnMtx[i].nrm);
+    for (int i = 0; i < MaxPnMtx; i++) {
+      buf.append(g_gxState.pnMtx[i].nrm);
+    }
+  } else {
+    buf.append(g_gxState.pnMtx[g_gxState.currentPnMtx].pos);
+    buf.append(g_gxState.pnMtx[g_gxState.currentPnMtx].nrm);
+    for (u32 i = 0; i < info.usedMtxs.size(); i++) {
+      if (info.usedMtxs.test(i)) {
+        buf.append(i < MaxPnMtx ? g_gxState.pnMtx[i].pos : g_gxState.texMtxs[i - MaxPnMtx]);
+      }
+    }
   }
 
   for (int i = 0; i < info.loadsTevReg.size(); ++i) {

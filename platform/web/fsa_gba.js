@@ -258,6 +258,7 @@ Module.fsaGbaInit = function () {
   // screen has settled in a new state (overworld / room) for 90 pad reads, so a
   // scripted run records comparable frames by itself (tools/gba_shots.py).
   if (q.get('gbashots')) {
+    Module._fsa_gba_gcview_frame_native(0);  // keep the native screens from now on
     const seen = ports.map(() => ({ state: '', since: 0, done: '' }));
     setInterval(() => {
       const n = Module._fsa_harness_reads();

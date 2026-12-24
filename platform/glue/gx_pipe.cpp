@@ -10,8 +10,6 @@ using namespace aurora::gx;
 
 extern "C" {
 volatile unsigned char fsa_gx_pipe[16];
-void fsa_gxpipe_u8(unsigned char v) { fifo::write_u8(v); }
-void fsa_gxpipe_u16(unsigned short v) { fifo::write_u16(v); }
-void fsa_gxpipe_u32(unsigned int v) { fifo::write_u32(v); }
-void fsa_gxpipe_f32(float v) { fifo::write_f32(v); }
 }
+// Little-endian host: the value's bytes are the low ones of `big`.
+void fsa_gxpipe_slow(unsigned int big, unsigned int bytes) { fifo::write_data(&big, bytes); }

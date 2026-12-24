@@ -30,7 +30,7 @@ L:40 D:30 L:60 .:60 say @400,1060 .:60 say settle .:60 @380,1112 L:70 @232,1080 
 U:100 .:30 say @384,922 U:40 .:90 say settle @160,170 L:6 .+B:3 .:30 .+B:3 .:30 L:90 .:20 say
 @120,184 @80,180 @80,120 @160,118 U:80 .:90 say settle @214,42 R:4 .+B:3 .:30 R:14 .:30 @90,42 .:60
 say @160,42 U:60 .:90 say settle @120,60 U:14 .+R:4 .:60 say .:120 say settle @128,112 D:40 .:90
-say settle @160,60 rush:SLR1,40 .:30 settle @80,128 @80,180 @136,170 @160,176 D:50 .:90 say settle
+say settle D:70 flank:SLR1 settle .:30 settle @80,128 @80,180 @136,170 @160,176 D:50 .:90 say settle
 @384,1050 @490,1045 R:40 .:30 @620,1010 @760,990 @900,1010 settle .:30 @934,1020 .:60 say .:120 say
 settle @1004,1040 R:50 .:60 say settle flank:SLR1 settle @1328,934 .+CR:6 .:50 U:18 .+R:20 D+R:240
 .:30 say loose .:60 settle @1328,1040 @1152,1040 @1152,880 .:5 U:60 .:90 say settle U:18 D:8 .:30
@@ -55,7 +55,7 @@ U:8 .+B:3 .:14 .+B:3 .:20 @350,130 @358,97 R:5 .+B:3 .:14 .+B:3 .:20 R:50 .:90 s
 @200,112 R:50 .:90 say settle @256,200 @256,48 U:50 .:90 say settle L:112 U:60 .:4 L:28 .:4 settle
 U:60 .:4 L:30 .:4 U:80 .:4 settle R:77 .:240 settle R:60 .:60 settle say .:60 settle L:32 .:60
 .:120 settle .:120 settle L:20 .:100 .:215 L:69 .:60 settle .:300 settle R:80 .:60 settle @768,456
-U:100 .:60 say .:100 settle volley settle U:60 .:240 say settle collect:200 .:60 settle @768,300
+U:100 .:60 say .:100 settle volley settle U:30 settle collect:200 .:10 settle collect:300 .:60 settle @768,300
 .:20 say D:60 .:200 say settle @256,250 .:1 @206,242 L:3 L+B:3 .:40 @200,150 L:3 L+B:3 .:40
 @312,150 R:3 R+B:3 .:40 @306,242 R:3 R+B:3 .:120 .:300 say .:200 say .:300 say .:200 say .:300 say
 .:300 say .:300 say .:400 .:400 say .:400 settle .:400 say .:400 say .:400 say .:400 say .:400 say

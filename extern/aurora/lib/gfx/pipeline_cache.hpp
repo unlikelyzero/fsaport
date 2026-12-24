@@ -20,6 +20,10 @@ void initialize_pipeline_cache();
 void shutdown_pipeline_cache();
 void begin_pipeline_frame();
 void end_pipeline_frame();
+#ifdef __EMSCRIPTEN__
+// Start compiling the pipeline being created; end_pipeline_frame waits for it.
+void compile_pipeline(const wgpu::RenderPipelineDescriptor& descriptor);
+#endif
 
 template <typename Config>
 PipelineRef find_pipeline(ShaderType type, const Config& config, NewPipelineCallback&& cb);

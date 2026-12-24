@@ -5,6 +5,7 @@
 #include "../webgpu/gpu.hpp"
 #include "../internal.hpp"
 #include "../gfx/common.hpp"
+#include "../gfx/pipeline_cache.hpp"
 #include "../gfx/tex_palette_conv.hpp"
 #include "../gfx/texture.hpp"
 #include "../gfx/texture_convert.hpp"
@@ -693,7 +694,12 @@ wgpu::RenderPipeline build_pipeline(const PipelineConfig& config, ArrayRef<wgpu:
           },
       .fragment = &fragmentState,
   };
+#ifdef __EMSCRIPTEN__
+  gfx::compile_pipeline(descriptor);
+  return {};
+#else
   return g_device.CreateRenderPipeline(&descriptor);
+#endif
 }
 
 u8 comp_type_size(GXAttr attr, GXCompType type) noexcept {
