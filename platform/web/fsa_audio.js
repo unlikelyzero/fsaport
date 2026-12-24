@@ -26,6 +26,7 @@ Module.fsaAudio = {
   sumN: 0,
   peak: 0,
   lastLead: 0,
+  extra: 0,  // seconds queued on top of audio.cpp's kLeadSec, once a hitch has cost a gap
   scratch: null,
 
   create() {
@@ -69,7 +70,14 @@ Module.fsaAudio = {
     if (running !== this.running) { this.running = running; this.next = 0; }  // clock changed
     const now = running ? ctx.currentTime : performance.now() / 1000;
     if (this.next < now) {
-      if (this.next && running) this.underruns++;
+      if (this.next && running) {
+        this.underruns++;
+        // Queue as much more as was missing, so that the next such hitch is not heard.
+        // Not after a long stop (a hidden tab, a load): no queue would have covered it.
+        // ponytail: never shrinks, at most 100 ms more delay until the page is reloaded.
+        const late = now - this.next;
+        if (late < 0.2) this.extra = Math.min(0.1, this.extra + late + 0.01);
+      }
       this.next = now + 0.005;
     }
     this.blocks++;
@@ -102,7 +110,13 @@ Module.fsaAudio = {
       this.played++;
     }
     this.next += frames / rate;
-    return (this.lastLead = this.next - now);
+    this.lastLead = this.next - now;
+    return this.lastLead - this.extra;
+  },
+
+  // Less than audio.cpp's kLeadSec (and the extra) left to play?
+  low() {
+    return !!this.next && this.running && this.next - this.ctx.currentTime < 0.05 + this.extra;
   },
 
   // RMS / peak of what the AudioContext is playing right now (0..1).

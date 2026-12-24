@@ -78,6 +78,7 @@ Module.fsaClock = {
         if (now - this.next > this.period * 2) this.next = now + this.period;
         this.deliver();
       }
+      if (!this.fast && Module.fsaAudio.low()) Module._fsa_audio_service();
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

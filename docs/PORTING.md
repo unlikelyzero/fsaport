@@ -204,8 +204,11 @@ DMA are replaced:
   560 frames of 32 kHz stereo s16, right sample first) to the page and calls
   JAudio's DMA callback, so the audio thread runs `JASDriver::updateDac` once
   per block (57.14 per second). The alarm is paced by the page's audio clock
-  to keep ~50 ms queued ahead of playback. It does not fire again until the
-  audio thread has programmed the next block.
+  to keep ~50 ms queued ahead of playback; after a hitch has cost a gap, by as
+  much more as was missing (`fsaAudio.extra`, at most 100 ms). It does not fire
+  again until the audio thread has programmed the next block. In lockstep at
+  normal speed the page raises it (`fsa_audio_service`), as alarms wait for
+  retraces there and a bot holds those back.
 - **DSP** (`platform/audio_dsp.cpp`, ported from Dusklight's CPU DSP, CC0):
   `JASDriver::finishDSPFrame` (FSA_PORT) renders the frame's 7 subframes at
   once. After each `updateDSP`, which is where the DSP would have mailed the
