@@ -23,7 +23,7 @@ and your own disc image:
   each following `routes/STAGE.txt`. A stage starts directly (`{ stage: '0-1' }`),
   so tests are independent and run in parallel; only Lake Hylia starts at the title.
 - Both, and the live game, drive the port through the same two files:
-- `game.mjs`: runs the game an exact number of pad reads at a time.
+- `game.mjs`: runs the game an exact number of pad reads at a time, from its very first.
 - `bot.mjs`: walks, fights, collects and reads messages by itself, path finding
   on the game's collision map (`fsa_harness_map`).
 - `live.mjs`: a paused game to work out a route with. `"hearts":true` in its start
@@ -156,5 +156,6 @@ The game dumps its state once a second. `Game.look()` asks for it now: `guard`,
   add a new word rather than change an old one, or record the route again.
 - Lake Hylia once timed out in the opening (`new_game.json`, step 11) with three
   games running at once; it passes alone. The cause is not known.
-- Several players: `game.mjs` drives port 0 only. The harness can already connect
-  ports 1-3 and add players (`pads`, `players_on_stage` in docs/HARNESS.md).
+- Several players: `game.mjs` drives port 0 only, so no test plays a stage with four.
+  `make perf PLAYERS=4` steers four, each their own way, through the page's gamepad code
+  (`together` in `perf.mjs`). The harness can also connect ports 1-3 and add players (`pads`, `players_on_stage` in docs/HARNESS.md).

@@ -73,6 +73,10 @@
         if (name === 'createRenderPipeline' && r && arguments[0]) {
           try { pipeInfo.set(r, describePipeline(arguments[0])); } catch (e) { /* best effort */ }
         }
+        if (name === 'createRenderPipelineAsync' && arguments[0]) {
+          var desc = arguments[0];
+          r.then(function (p) { pipeInfo.set(p, describePipeline(desc)); }).catch(function () { /* best effort */ });
+        }
         if (budget > 0) {
           budget--;
           var args = [];

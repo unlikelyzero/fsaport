@@ -220,14 +220,23 @@ A frame at normal speed has 16.7. The moves are the same every time, so run it b
 after a change, with nothing else running: the last run's times are shown beside the new
 ones, and every run is kept in `build/perf`. It counts the processor's work only, not the
 graphics card's.
-`LOG=1` also shows what ran in each late frame.
+`LOG=1` also shows what ran in each late frame. `PLAYERS=4` plays with four gamepads, each
+moving its own Link, and adds `rooms`: all four in a cave, each with a screen of their own.
 
 Found on 24 December 2026 (M4 Pro):
 
-- One player walking: 1.2 to 2.0 ms a frame in every stage, 0.3 to 0.7 ms on the graphics
-  card. Four players (`PLAYERS=4`, five stages): 1.6 to 2.1 ms.
-- Late are the first two frames of a stage, 15 to 25 ms, when the page has just been opened.
-  About half of that is Chrome compiling some 560 functions on their first use (a Chrome
+- One player walking: 1.2 to 1.8 ms a frame in every stage, 0.3 to 0.7 ms on the graphics
+  card. Four players: 0.8 to 2.1 ms. With a processor slowed six times, four players in
+  6-0 get 60 frames a second (52 before the next two).
+- Four in a cave took 2.4 ms and take 1.6: their screens were drawn a second time, for a
+  comparison (`?gbashots=1`) that nobody had asked for.
+- Every draw sent the graphics card 30 matrices to use three (docs/PORTING.md, "Changes
+  to Aurora").
+- A stage nobody had opened on this computer yet froze for up to 1.2 s, as its shaders
+  compiled one by one. Side by side it is 0.2 to 0.3 s. When the system knows them
+  already, that costs the opening frame about 20 ms more than before.
+- Late are the first two frames of a stage, 35 to 50 ms, when the page has just been opened.
+  Some 10 ms of that is Chrome compiling some 560 functions on their first use (a Chrome
   trace shows them as `wasm.CompileLazy`). The profiler cannot see this: it puts the
   time on whichever function runs next, such as the one that writes the log. Later
   stages in the same page open in 5 to 8 ms, so in play it happens once.
@@ -236,7 +245,8 @@ Found on 24 December 2026 (M4 Pro):
 - At normal speed a frame takes 4 to 5 ms and not 1.6: probably because the processor
   slows down when it is mostly idle. Compare fast runs with fast runs only.
 
-Not measured: bosses, caves, the loading before a stage's first frame, slower computers.
+Not measured: bosses, the loading before a stage's first frame, slower computers
+(only Chrome's 4 and 6 times slowed processor).
 
 ### The server, this computer and Chrome
 

@@ -330,6 +330,17 @@ Worth checking for in any code that misbehaves:
   game, fragmented it, and could leave Aurora objects inside a heap the game
   later destroys or resets.
   `?allocprobe=1` checks it (docs/DIAGNOSTICS.md).
+- Pipelines a frame needs for the first time compile side by side, with
+  `CreateRenderPipelineAsync`, and the frame waits for them at its end, as for a disc
+  read (`lib/gfx/pipeline_cache.cpp`). One after another they froze a stage's opening
+  for 1.2 s on a computer that had never drawn it; now for 0.2 to 0.3 s. macOS
+  keeps them after that, so to see it again the shaders have to differ.
+- A draw's uniform holds only the matrices its shader names: the current position and
+  normal matrix and the texture matrices in use, not all 30, unless the vertices pick
+  theirs (`usedMtxs`, `allMtxs` in `lib/gx/gx.hpp`). In 6-0 all 30 made most of the
+  1.9 MB a frame that went to the graphics card.
+- The write-gather pipe appends to the command FIFO inline (`GXVert.h`); one call for
+  every number was a tenth of a frame.
 - `OSGetTime` takes its time from `aurora_os_time_hook` when it is set: the
   behaviour harness's virtual clock (`lib/dolphin/os/OSTime.cpp`,
   docs/HARNESS.md).

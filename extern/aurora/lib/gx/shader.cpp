@@ -813,9 +813,9 @@ wgpu::ShaderModule build_shader(const ShaderConfig& config) noexcept {
 
   if (config.lineMode == 0) {
     vtxXfrAttrsPre += fmt::format(
-        "\n    let mv_pos = vec4f({}, 1.0) * ubuf.postex_mtx[in_pnmtxidx];"
+        "\n    let mv_pos = vec4f({}, 1.0) * {};"
         "\n    out.pos = vec4f(mv_pos, 1.0) * ubuf.proj;",
-        vtx_attr(config, GX_VA_POS));
+        vtx_attr(config, GX_VA_POS), info.allMtxs ? "ubuf.postex_mtx[in_pnmtxidx]"sv : "ubuf.pn_pos"sv);
   } else if (config.lineMode == 3) {
     // GX_POINTS: expand single vertex to axis-aligned screen-space square
     vtxXfrAttrsPre +=
@@ -850,17 +850,26 @@ wgpu::ShaderModule build_shader(const ShaderConfig& config) noexcept {
     vtxXfrAttrsPre += "\n    out.pos.z += out.pos.w;";
   }
   vtxXfrAttrsPre += fmt::format(
-      "\n    let nrm_tmp = vec4f({}, 0.0) * ubuf.nrm_mtx[in_pnmtxidx];"
+      "\n    let nrm_tmp = vec4f({}, 0.0) * {};"
       "\n    let mv_nrm = select(nrm_tmp, normalize(nrm_tmp), dot(nrm_tmp, nrm_tmp) > 1e-10);",
-      vtx_attr(config, GX_VA_NRM));
+      vtx_attr(config, GX_VA_NRM), info.allMtxs ? "ubuf.nrm_mtx[in_pnmtxidx]"sv : "ubuf.pn_nrm"sv);
   if constexpr (EnableNormalVisualization) {
     vtxOutAttrs += fmt::format("\n    @location({}) nrm: vec3f,", vtxOutIdx++);
     vtxXfrAttrsPre += "\n    out.nrm = mv_nrm;";
   }
 
   uniBufAttrs += "\n    proj: mat4x4f,";
-  uniBufAttrs += fmt::format("\n    postex_mtx: array<mat3x4f, {}>,", MaxPnMtx + MaxTexMtx);
-  uniBufAttrs += fmt::format("\n    nrm_mtx: array<mat3x4f, {}>,", MaxPnMtx);
+  if (info.allMtxs) {
+    uniBufAttrs += fmt::format("\n    postex_mtx: array<mat3x4f, {}>,", MaxPnMtx + MaxTexMtx);
+    uniBufAttrs += fmt::format("\n    nrm_mtx: array<mat3x4f, {}>,", MaxPnMtx);
+  } else {
+    uniBufAttrs += "\n    pn_pos: mat3x4f,\n    pn_nrm: mat3x4f,";
+    for (u32 i = 0; i < info.usedMtxs.size(); ++i) {
+      if (info.usedMtxs.test(i)) {
+        uniBufAttrs += fmt::format("\n    mtx{}: mat3x4f,", i);
+      }
+    }
+  }
   std::string fragmentFnPre;
   std::string fragmentFn;
 
@@ -1007,7 +1016,8 @@ wgpu::ShaderModule build_shader(const ShaderConfig& config) noexcept {
         vtxXfrAttrs += fmt::format("\n    var tc{0}_tmp = tc{0}.xyz;", i);
       } else {
         u32 texMtxIdx = (tcg.mtx) / 3;
-        vtxXfrAttrs += fmt::format("\n    var tc{0}_tmp = tc{0} * ubuf.postex_mtx[{1}];", i, texMtxIdx);
+        vtxXfrAttrs += info.allMtxs ? fmt::format("\n    var tc{0}_tmp = tc{0} * ubuf.postex_mtx[{1}];", i, texMtxIdx)
+                                    : fmt::format("\n    var tc{0}_tmp = tc{0} * ubuf.mtx{1};", i, texMtxIdx);
       }
       if (tcg.type == GX_TG_MTX2x4) {
         vtxXfrAttrs += fmt::format("\n    tc{0}_tmp.z = 1.0f;", i);

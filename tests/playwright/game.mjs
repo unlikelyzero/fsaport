@@ -41,21 +41,34 @@ export class Game {
     if (!save) q.set('nosave', '1');
     if (script) q.set('script', script);
     if (stage) q.set('stage', stage);
+    // Hold the game before its first retrace, as soon as its clock exists: a hold that
+    // came later let through none or one read, by chance, and a route drifts from that.
+    await this.page.addInitScript(() => {
+      const caught = (o, key, then) => {
+        let v;
+        Object.defineProperty(o, key, { configurable: true, enumerable: true, get: () => v,
+          set(to) { Object.defineProperty(o, key, { value: to, writable: true, configurable: true, enumerable: true }); then(to); } });
+      };
+      const play = window.play = { target: 0, end: null, state: null, done: null };
+      caught(window, 'Module', (m) => caught(m, 'fsaClock', (clock) => {
+        const deliver = clock.deliver;
+        clock.deliver = function () {
+          if (window.Module._fsa_harness_reads() < play.target) return deliver.call(this);
+          this.owed = true;
+          if (play.done) { play.done(); play.done = null; }
+        };
+      }));
+    });
     await this.page.goto('/?' + q);
     await this.page.waitForFunction(() => window.Module?.fsaClock?.next > 0, null, { timeout: 60_000 });
     await this.page.evaluate((scripted) => {
-      const clock = Module.fsaClock, deliver = clock.deliver, diag = Module.fsaDiag;
-      const play = window.play = { target: scripted ? Infinity : 0, end: null, state: null, done: null };
+      const diag = Module.fsaDiag;
       Module.fsaDiag = (name, line) => {
         if (name === 'state') play.state = line;
         if (name === 'sync' && /script_(end|timeout)/.test(line)) { play.end = line; play.target = 0; }
         diag(name, line);
       };
-      clock.deliver = function () {
-        if (Module._fsa_harness_reads() < play.target) return deliver.call(this);
-        this.owed = true;
-        if (play.done) { play.done(); play.done = null; }
-      };
+      if (scripted) play.target = Infinity;
     }, !!script);
     if (script) {
       await this.page.waitForFunction(() => play.end, null, { timeout: process.env.WATCH ? 900_000 : 240_000 });

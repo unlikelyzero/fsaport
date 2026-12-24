@@ -105,7 +105,7 @@ need-iso: check-iso
 test-record: need-iso all grafana ## with a disc: plays the real game and checks that Grafana got it
 	$(PLAYWRIGHT) --project=parts otel.spec.mjs -g "arrives in Grafana"
 
-perf: need-iso all ## with a disc: how long each stage's frames take, and in which functions (T="0-1 3-0" for some)
+perf: need-iso all ## with a disc: how long each stage's frames take, and in which functions (T="0-1 3-0" for some, PLAYERS=4 for four)
 	cd tests/playwright && FSA_DIR=$(BUILD) FSA_ISO="$(ISO)" node perf.mjs $(T)
 
 test-%: need-iso all ## with a disc: test-fast, test-legit or test-parts (T="name" for one)

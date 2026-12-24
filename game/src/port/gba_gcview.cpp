@@ -40,6 +40,7 @@ u32* fsa_gba_render_record(int chan, const u32* words);  // platform/gba_view.cp
 
 namespace {
 const s32 kW = 240, kH = 160;
+bool sNative = false;     // somebody compares the two drawings (fsa_gba_gcview_native)
 u32 sMask = 0;            // ports to draw (fsa_gba_gcview)
 u32 sFrames = 0;          // frames drawn (the readback's tag)
 u8 sPixels[kW * 2 * kH * 2 * 4];  // the latest readback, 480 x 320 RGBA
@@ -137,7 +138,7 @@ void fsa_gba_gcview_frame(void) {
     f.tag = sFrames;
     f.drawn = drawn;
     for (s32 p = 0; p < 4; p++) {
-        if (drawn & (1u << p)) {
+        if (sNative && (drawn & (1u << p))) {
             memcpy(f.native[p], fsa_gba_render_record(p, (const u32*)map->field_0x11c[p]->mBytes), sizeof(f.native[p]));
         }
     }
@@ -171,8 +172,13 @@ u8* fsa_gba_gcview_get(int port, u32* serial) {
 }
 
 // The page: port `port`'s native screen (approach A) of the frame that the
-// latest GameCube-drawn panel shows, or NULL (as fsa_gba_gcview_get).
+// latest GameCube-drawn panel shows, or NULL (as fsa_gba_gcview_get). Drawn from
+// the first call on: only the comparisons want it.
 u32* fsa_gba_gcview_native(int port) {
+    if (!sNative) {
+        sNative = true;
+        return NULL;
+    }
     if (port < 0 || port > 3 || sRing == NULL) {
         return NULL;
     }

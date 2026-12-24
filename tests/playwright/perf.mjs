@@ -2,6 +2,8 @@
 // Opens each stage, plays the same moves in it as fast as the computer can, and prints how
 // long the frames took and which functions took the time. The same moves every run, so two
 // builds can be compared: the last run's times are shown beside the new ones.
+// PLAYERS=4: that many gamepads, each steering its own Link another way (docs/MULTIPLAYER.md).
+// The stage "rooms" is 1-2 with all of them in the cave, where each has a screen of their own.
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,8 +13,38 @@ const STAGES = [0, 1, 2, 3, 4, 5, 6].flatMap((s) => [`${s}-0`, `${s}-1`, `${s}-3
 const MOVES = ['R:60', 'U:60', '.+B:10', 'L:60', 'D:60', '.+B:10', 'UR:60', '.+A:10', 'DL:60', 'UL:60', '.+B:10', 'DR:60', '.:60'];
 const LATE = 1000 / 60;                          // ms of work: more, and the frame is late at normal speed
 const port = Number(process.env.FSA_PORT || 8870), dir = process.env.FSA_DIR || 'build/web', every = 10;
-const stages = process.argv.slice(2).length ? process.argv.slice(2) : STAGES;
+const players = +process.env.PLAYERS || 0;
+const stages = process.argv.slice(2).length ? process.argv.slice(2) : players > 1 ? [...STAGES, 'rooms'] : STAGES;
 const at = (list, part) => list.length ? list.toSorted((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * part))] : 0;
+
+// One move for each player, through the page's own gamepad code.
+const STANDARD = { A: 0, B: 1, X: 2, Y: 3, L: 6, R: 7, START: 9 };
+async function together(page, game, moves) {
+  await page.evaluate((all) => {
+    all.forEach(({ x, y, down }, i) => {
+      gamepads[i].axes = [x, -y, 0, 0];
+      gamepads[i].buttons = Array.from({ length: 17 }, (_, b) => ({ pressed: down.includes(b), value: +down.includes(b) }));
+    });
+    fsaCoop.poll();
+  }, moves.map((m) => {
+    const [way, ...buttons] = m.split(':')[0].split('+');
+    return { x: way.includes('R') - way.includes('L'), y: way.includes('U') - way.includes('D'), down: buttons.map((b) => STANDARD[b]) };
+  }));
+  await game.move('.:' + moves[0].split(':')[1]);
+}
+// Everyone to one spot, then on up through the door there.
+async function enter(page, game, x, y) {
+  for (let i = 0; i < 400; i++) {
+    const s = await game.look();
+    if (!s.players || s.players.every((p) => p.mLayer_0x3b4 >= 8)) return;
+    await together(page, game, s.players.slice(0, players).map((p) => {
+      if (p.mLayer_0x3b4 >= 8) return '.:6';
+      const dx = x - p.mPos[0], dy = y - p.mPos[1];
+      return ((Math.abs(dx) > 4 && dy < -40 || Math.abs(dx) <= 4 ? 'U' : '') + (Math.abs(dx) > 4 ? (dx > 0 ? 'R' : 'L') : '') || 'D') + ':6';
+    }));
+  }
+  console.log('rooms: not everyone got in');
+}
 
 // --otel for the header that allows Chrome's profiler; with Grafana up it also records the run.
 const server = spawn('python3', ['tools/serve.py', '--otel', '--port', port, '--dir', dir, '--iso', process.env.FSA_ISO], { cwd: '../..', stdio: 'ignore' });
@@ -39,12 +71,33 @@ try {
         };
       }, 5);
     }, every);
+    if (players > 1) await page.addInitScript((n) => {
+      window.gamepads = Array.from({ length: n }, (_, index) => ({ id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)', index, connected: true, mapping: 'standard',
+        axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }));
+      navigator.getGamepads = () => gamepads;
+    }, players);
     const game = new Game(page);
-    await game.start({ stage, hearts: true, players: +process.env.PLAYERS || 0 });
+    await game.start({ stage: stage === 'rooms' ? '1-2' : stage, hearts: true, players });
     await page.evaluate(() => { play.target = 0; });
     await game.move('.:120');                    // arriving
-    const from = await page.evaluate(() => performance.now());
-    for (const m of MOVES) await game.move(m);
+    if (players > 1) {
+      for (let p = 0; p < players; p++) for (const b of ['+START', '']) await together(page, game, Array.from({ length: players }, (_, i) => (i === p ? '.' + b : '.') + ':4'));
+      const state = await page.evaluate(() => ({ in: Module._fsa_coop_state() & 15, slots: fsaCoop.state().slots }));
+      if (state.in !== 2 ** players - 1 || state.slots.slice(0, players).some((s) => !s)) console.log(`${stage}: not everyone plays: ${JSON.stringify(state)}`);
+      const rest = Array(players - 1).fill('.');         // player 1 reads what the stage opens with
+      for (let i = 0; i < 12; i++) for (const m of ['.+A:4', '.:56']) await together(page, game, [m, ...rest]);
+      if (stage === 'rooms') { await enter(page, game, 1216, 3496); await game.move('.:200'); }
+    }
+    const from = await page.evaluate(() => performance.now()), start = players > 1 && await game.look();
+    const went = Array(players).fill(0);
+    for (const [i, m] of MOVES.entries()) {
+      if (players < 2) { await game.move(m); continue; }
+      const reads = ':' + m.split(':')[1];
+      await together(page, game, Array.from({ length: players }, (_, p) => MOVES[(i + 3 * p) % MOVES.length].split(':')[0] + reads));
+      const now = (await game.look()).players;
+      now?.slice(0, players).forEach((q, p) => { went[p] = Math.max(went[p], Math.hypot(q.mPos[0] - start.players[p].mPos[0], q.mPos[1] - start.players[p].mPos[1])); });
+    }
+    if (process.env.LOG && players > 1) console.log(`${stage}: how far each went: ${went.map(Math.round)}`);
     const { list, trace } = await page.evaluate(async () => ({ list: perf.frames, trace: await perf.profiler.stop() }));
     await page.close();
     if (!list.length) { console.log(`${stage}: no frames in the stage`); continue; }
