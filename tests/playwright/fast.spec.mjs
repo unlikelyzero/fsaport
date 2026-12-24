@@ -9,7 +9,7 @@ const ORDER = [0, 1, 2, 3, 4, 5, 6].flatMap((s) => [`${s}-0`, `${s}-1`, `${s}-3`
 
 test('every stage leads to the next, from a new game to the ending', async ({ page }) => {
   const game = new Game(page), seen = [];
-  await game.start({ script: 'scripts/new_game.json', save: true, otel: true });
+  await game.start({ script: 'scripts/new_game.json', save: true });
   let since = 0;  // the read the last new stage began at
   for (;;) {
     await game.move('.+A:4');
@@ -31,6 +31,5 @@ test('every stage leads to the next, from a new game to the ending', async ({ pa
   // (look at end.png: nothing in the game's state tells it apart).
   for (let i = 0; i < 10; i++) await game.move('.:3000');
   await page.screenshot({ path: test.info().outputPath('end.png') });
-  await test.info().attach('metrics.json', { body: await game.metrics(), contentType: 'application/json' });
   expect(game.errors).toEqual([]);
 });

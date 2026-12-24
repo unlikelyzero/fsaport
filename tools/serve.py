@@ -19,13 +19,18 @@ With --diag DIR the page's diagnostics streams (platform/diag.cpp) are kept:
 each POST to /diag is "<run>\t<name>\n" then JSON lines, appended to
 DIR/<run>/<name>.jsonl.
 
+With --otel every game played from this server is recorded: the page gets
+fsa_otel.js (make telemetry), which sends OpenTelemetry data to a
+collector on this machine, port 4318 (docs/OBSERVABILITY.md, tools/grafana).
+Started by `make record`, it also records itself and this computer (tools/telemetry.py).
+
 With --phones, phones on the same network can join as controllers: the page
 gets a Phones button with a QR code. They reach a second port (8900, or
 --phones-port) that has the phone page only (tools/phones.py); this server,
 with the disc, still answers this machine alone. That port speaks https with
 --phones-cert FULLCHAIN.pem --phones-key KEY.pem --phones-host NAME, where NAME
 is in the certificate and points to this machine (docs/PHONE_GBA.md)."""
-import argparse, datetime, http.server, json, os, re, threading
+import argparse, datetime, http.server, json, os, re, socket, threading
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     # Keep-alive, so the page's many range reads reuse their connections.
@@ -42,6 +47,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def guess_type(self, path):
         return 'application/wasm' if str(path).endswith('.wasm') else super().guess_type(path)
     hub = None
+    otel = False
     def do_GET(self):
         if self.path == '/phones':
             if not self.hub:
@@ -52,6 +58,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not phones.local_page(self):
                 return self.send_error(403)
             return self.hub.run_host(self)
+        if self.otel and self.path.split('?')[0] in ('/', '/index.html'):
+            with open('index.html', 'rb') as f:
+                page = f.read().replace(b'<!-- otel -->', b'<script src="fsa_otel.js"></script>')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html')
+            self.send_header('Document-Policy', 'js-profiling')  # Chrome's profiler, for slow frames
+            self.send_header('Content-Length', str(len(page)))
+            self.end_headers()
+            return self.wfile.write(page)
         rng = self.headers.get('Range')
         path = self.translate_path(self.path)
         m = re.match(r'bytes=(\d+)-(\d*)', rng or '')
@@ -173,6 +188,7 @@ ap.add_argument('--iso')
 ap.add_argument('--logs')
 ap.add_argument('--record-manifest', action='store_true')
 ap.add_argument('--diag')
+ap.add_argument('--otel', action='store_true')
 ap.add_argument('--phones', action='store_true')
 ap.add_argument('--phones-port', type=int, default=8900)
 ap.add_argument('--phones-bind', default='0.0.0.0')
@@ -193,6 +209,16 @@ if a.logs:
     Handler.logs = os.path.abspath(a.logs)
     os.makedirs(Handler.logs, exist_ok=True)
 os.chdir(a.dir)
+if a.otel:
+    if not os.path.exists('fsa_otel.js'):
+        ap.error(f'--otel needs fsa_otel.js in {a.dir}: make telemetry BUILD={a.dir}')
+    Handler.otel = True
+    try:
+        socket.create_connection(('127.0.0.1', 4318), 1).close()
+        print('otel: recording; dashboard at http://127.0.0.1:3000/d/fsaport', flush=True)
+    except OSError:
+        print('otel: NOTHING IS BEING RECORDED until Grafana runs:\n'
+              '      make grafana', flush=True)
 if a.phones:
     import phones
     Handler.hub = phones.start(a.phones_bind, a.phones_port, os.path.abspath('phone.html'), tls)
@@ -201,4 +227,14 @@ if a.phones:
         print('phones: certificate valid until', Handler.hub.until, flush=True)
     if Handler.hub.warning():
         print('phones:', Handler.hub.warning(), flush=True)
-http.server.ThreadingHTTPServer(('127.0.0.1', a.port), Handler).serve_forever()
+if a.otel:
+    try:
+        import telemetry
+    except ImportError as e:
+        print(f'otel: only the page is recorded, not this server or computer ({e}): use make record', flush=True)
+    else:
+        telemetry.start(Handler, a.phones and phones, Handler.hub, a.port)
+try:
+    http.server.ThreadingHTTPServer(('127.0.0.1', a.port), Handler).serve_forever()
+except KeyboardInterrupt:
+    pass

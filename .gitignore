@@ -6,7 +6,16 @@
 
 # Port diagnostics output (tools/serve.py --diag logs/diag)
 /logs/
+
+# This machine's own settings for make
+/local.mk
+
+# The player's disc: the link that `make disc` makes, or an image left here
+*.iso
+*.gcm
+
 __pycache__/
+node_modules/
 
 # Screenshots: no pictures of the game in the repo.
 *.png

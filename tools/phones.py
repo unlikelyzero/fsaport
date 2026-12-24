@@ -9,14 +9,16 @@ With a certificate it is https:// and wss:// instead (docs/PHONE_GBA.md).
 A phone has a seat, 0 to 3, and keeps it; which player it is, the game page says.
 Phone -> game: the phone's text, with its seat put in front ("2 ...").
 Game -> phone: the same, or binary: first byte the seat, rest a picture.
+A phone that wants the whole screen with sound gets it by WebRTC, straight from
+the game page; only the two messages that set that up pass through here.
 """
-import base64, hashlib, hmac, http.server, json, re, secrets, select, socket, ssl, struct, threading
+import base64, hashlib, hmac, http.server, ipaddress, json, re, secrets, select, socket, ssl, struct, threading
 
 GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'  # no 0/O, 1/I/L
 
 class Closed(Exception):
-    pass
+    """Its text says why: the browser's close code, `silent`, or `cut`."""
 
 class Socket:
     """One WebSocket, server side (RFC 6455; no extensions)."""
@@ -71,11 +73,11 @@ class Socket:
             except (ssl.SSLWantReadError, BlockingIOError):
                 if select.select([self.c], [], [], 8)[0]:
                     continue
-                raise Closed
+                raise Closed('silent')
             except OSError:
-                raise Closed
+                raise Closed('cut')
             if not data:
-                raise Closed
+                raise Closed('cut')
             self.buf += data
         data = bytes(self.buf[:n])
         del self.buf[:n]
@@ -92,12 +94,12 @@ class Socket:
             elif n == 127:
                 n = struct.unpack('>Q', self._read(8))[0]
             if not b & 128 or n + sum(map(len, parts)) > self.limit:
-                raise Closed  # browsers always mask; nothing here is that long
+                raise Closed('cut')  # browsers always mask; nothing here is that long
             mask, data = self._read(4), self._read(n)
             data = (int.from_bytes(data, 'big') ^ int.from_bytes((mask * (n // 4 + 1))[:n], 'big')).to_bytes(n, 'big')
             op = a & 15
             if op == 8:
-                raise Closed
+                raise Closed(str(int.from_bytes(data[:2], 'big')) if data else '1005')
             if op == 9:
                 self.send(data, 10)
             if op > 2:
@@ -108,14 +110,20 @@ class Socket:
                 data = b''.join(parts)
                 return data.decode('utf-8', 'replace') if kind == 1 else data
 
-def lan_ip():
+def lan_ip(to='192.0.2.1'):
     # The address other machines see: which interface a packet would leave by (none is sent).
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
-            s.connect(('192.0.2.1', 9))
+            s.connect((to, 9))
             return s.getsockname()[0]
         except OSError:
             return '127.0.0.1'
+
+def tailscale_ip():
+    """This computer's address on its Tailscale network, or ''."""
+    ip = lan_ip('100.100.100.100')  # Tailscale's own DNS server, the same everywhere
+    # Without Tailscale that is the ordinary address, which some networks also take from 100.64.0.0/10.
+    return ip if ip != lan_ip() and ipaddress.ip_address(ip) in ipaddress.ip_network('100.64.0.0/10') else ''
 
 class Hub:
     def __init__(self, port, name=None):
@@ -126,6 +134,11 @@ class Hub:
 
     def url(self):
         return f'{"https" if self.name else "http"}://{self.name or lan_ip()}:{self.port}/#{self.code}'
+
+    def far(self):
+        """The address for a player elsewhere on the same Tailscale network, or ''."""
+        ip = '' if self.name else tailscale_ip()  # a certificate is for its name only
+        return ip and f'http://{ip}:{self.port}/#{self.code}'
 
     def warning(self):
         """Why phones will not get here, if that shows from this side; else ''."""
@@ -138,7 +151,7 @@ class Hub:
             found = sorted({a[4][0] for a in socket.getaddrinfo(self.name, None, socket.AF_INET)})
         except OSError:
             return f'{self.name} has no address here. Its DNS record should be {ip}; if it is, this network blocks names for private addresses.'
-        return '' if found == [ip] else f'{self.name} points to {", ".join(found)}, but this computer is {ip}. Change its DNS record.'
+        return '' if found in ([ip], [tailscale_ip()]) else f'{self.name} points to {", ".join(found)}, but this computer is {ip}. Change its DNS record.'
 
     def tell_host(self, text):
         host = self.host
@@ -153,10 +166,11 @@ class Hub:
             here = [i for i, p in enumerate(self.phones) if p]
         if old:
             old.close(4001, 'another game page took over')
-        ws.send(json.dumps({'url': self.url()}))
+        news = {'url': self.url(), 'far': self.far()}
+        ws.send(json.dumps(news))
         warn = self.warning()  # after the address: looking the name up can take a while
         if warn:
-            ws.send(json.dumps({'url': self.url(), 'warn': warn}))
+            ws.send(json.dumps({**news, 'warn': warn}))
         for i in here:
             ws.send(f'{i} join')
         try:
@@ -174,8 +188,9 @@ class Hub:
                 self.host = None
 
     def run_phone(self, handler, code, who):
-        ws = Socket(handler, 512)
+        ws = Socket(handler, 1 << 16)  # a WebRTC answer is some thousand bytes
         if not hmac.compare_digest(code.encode(), self.code.encode()):
+            self.tell_host('refused 4003')
             return ws.close(4003, 'wrong code')
         with self.lock:
             # Its own seat again, else a seat nobody has had, else any empty one.
@@ -186,24 +201,27 @@ class Hub:
             if seat is not None:
                 old, self.phones[seat], self.seats[seat] = self.phones[seat], ws, who
         if seat is None:
+            self.tell_host('refused 4004')
             return ws.close(4004, 'four phones already')
         if old:
             old.close(4001, 'opened somewhere else')
-        ws.send(json.dumps({'seat': seat}))
+        # Which of this computer's addresses the phone reached: its video goes there too.
+        ws.send(json.dumps({'seat': seat, 'at': ws.c.getsockname()[0]}))
         self.tell_host(f'{seat} join')
         try:
             while True:
                 m = ws.recv()
                 if isinstance(m, str):
                     self.tell_host(f'{seat} {m}')
-        except Closed:
+        except Closed as e:
+            why = e
             ws.kill()  # before the handler closes it, with a picture perhaps on its way
         with self.lock:
             gone = self.phones[seat] is ws
             if gone:
                 self.phones[seat] = None
         if gone:
-            self.tell_host(f'{seat} leave')
+            self.tell_host(f'{seat} leave {why}')
 
 def local_page(handler):
     """Whether a request came from the game page itself: another site open in

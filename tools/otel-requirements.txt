@@ -1,0 +1,5 @@
+# For tools/telemetry.py (docs/OBSERVABILITY.md). `make record` has uv fetch them; nothing else needs them.
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation-system-metrics==0.67b2
+psutil==7.2.2

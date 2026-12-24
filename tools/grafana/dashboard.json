@@ -1,0 +1,1266 @@
+{
+ "uid": "fsaport",
+ "title": "fsaport",
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "refresh": "10s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "row",
+   "title": "Is it smooth?",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   }
+  },
+  {
+   "id": 2,
+   "title": "Time between frames",
+   "description": "A steady game is a flat line at 16.7 ms.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 1,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(fsa_frame_interval_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "typical",
+     "interval": "10s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(fsa_frame_interval_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "1 in 20 is slower",
+     "interval": "10s"
+    },
+    {
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.99, sum by (le) (rate(fsa_frame_interval_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "1 in 100 is slower",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 3,
+   "title": "Late frames (over 25 ms), by stage",
+   "description": "Share of all frames in the time range.",
+   "type": "bargauge",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 1,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "1 - sum by (fsa_stage) (max_over_time(fsa_frame_interval_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\",le=\"0.025\"}[$__range])) / sum by (fsa_stage) (max_over_time(fsa_frame_interval_seconds_count{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range]))",
+     "legendFormat": "{{fsa_stage}}",
+     "instant": true,
+     "range": false,
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "displayName": "${__field.labels.fsa_stage}"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "displayMode": "basic",
+    "namePlacement": "left",
+    "valueMode": "color"
+   }
+  },
+  {
+   "id": 4,
+   "type": "row",
+   "title": "Where does the time go? (95th percentile)",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 9,
+    "w": 24,
+    "h": 1
+   }
+  },
+  {
+   "id": 5,
+   "title": "Parts of a frame",
+   "description": "The GPU works beside the CPU, so the parts do not add up to the frame. GPU: one frame in 30 is timed.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 10,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(fsa_frame_game_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "game code",
+     "interval": "10s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(fsa_frame_begin_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "begin",
+     "interval": "10s"
+    },
+    {
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(fsa_frame_end_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "drawing, CPU",
+     "interval": "10s"
+    },
+    {
+     "refId": "D",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(fsa_gpu_frame_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "drawing, GPU",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 6,
+   "title": "Game code, by stage and players",
+   "description": "",
+   "type": "bargauge",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 10,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le,fsa_stage,fsa_players) (max_over_time(fsa_frame_game_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range])))",
+     "legendFormat": "{{fsa_stage}}, {{fsa_players}} players",
+     "instant": true,
+     "range": false,
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "displayName": "${__field.labels.fsa_stage}, ${__field.labels.fsa_players} players"
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "displayMode": "basic",
+    "namePlacement": "left",
+    "valueMode": "color"
+   }
+  },
+  {
+   "id": 7,
+   "title": "Each game played, for comparing builds",
+   "description": "Compare games in the same stages, on the same machine.",
+   "type": "table",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 18,
+    "w": 24,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le,service_instance_id,service_version) (max_over_time(fsa_frame_game_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range])))",
+     "legendFormat": "",
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "interval": "10s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le,service_instance_id,service_version) (max_over_time(fsa_frame_interval_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range])))",
+     "legendFormat": "",
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "interval": "10s"
+    },
+    {
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le,service_instance_id,service_version) (max_over_time(fsa_gpu_frame_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range])))",
+     "legendFormat": "",
+     "instant": true,
+     "range": false,
+     "format": "table",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {},
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "renameByName": {
+       "service_instance_id": "game",
+       "service_version": "build",
+       "Value #A": "game code",
+       "Value #B": "between frames",
+       "Value #C": "GPU"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 33,
+   "title": "What was running in slow frames (over 50 ms)",
+   "description": "Pyroscope. The wider, the longer it ran; what it called is below it. Looked at every 10 ms. \"(no code)\": the frame waited. One slow frame has its functions in its span: \"Slow frames, waits, slow reads and starts\".",
+   "type": "flamegraph",
+   "datasource": {
+    "type": "grafana-pyroscope-datasource",
+    "uid": "pyroscope"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 24,
+    "h": 14
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-pyroscope-datasource",
+      "uid": "pyroscope"
+     },
+     "queryType": "profile",
+     "profileTypeId": "process_cpu:cpu:nanoseconds:cpu:nanoseconds",
+     "groupBy": [],
+     "labelSelector": "{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 8,
+   "type": "row",
+   "title": "Phones",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 40,
+    "w": 24,
+    "h": 1
+   }
+  },
+  {
+   "id": 9,
+   "title": "Button press to picture on the phone",
+   "description": "On the phone's own clock, to the first picture drawn after the game read the press.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 41,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.5, sum by (le,fsa_player) (rate(fsa_phone_press_delay_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "player {{fsa_player}}, typical",
+     "interval": "10s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le,fsa_player) (rate(fsa_phone_press_delay_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "player {{fsa_player}}, 1 in 20 is slower",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 10,
+   "title": "Pictures a second",
+   "description": "",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 41,
+    "w": 6,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (fsa_player) (rate(fsa_phone_picture_delay_seconds_count{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval]))",
+     "legendFormat": "player {{fsa_player}}",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 11,
+   "title": "Picture sent to picture shown",
+   "description": "",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 41,
+    "w": 6,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le,fsa_player) (rate(fsa_phone_picture_delay_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "player {{fsa_player}}, 95th",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 22,
+   "type": "timeseries",
+   "title": "Video: frames a second",
+   "description": "Phones that show the whole screen, as video. 30 is what the game page aims for.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 49,
+    "w": 8,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (fsa_phone) (rate(fsa_phone_video_frames_total{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval]))",
+     "legendFormat": "phone {{fsa_phone}}"
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "type": "timeseries",
+   "title": "Video: there and back",
+   "description": "What the network alone takes, both ways.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 49,
+    "w": 8,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (fsa_phone) (fsa_phone_video_rtt_seconds{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"})",
+     "legendFormat": "phone {{fsa_phone}}"
+    }
+   ]
+  },
+  {
+   "id": 24,
+   "type": "timeseries",
+   "title": "Video: packets lost a second",
+   "description": "Lost on the way to the phone.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 49,
+    "w": 8,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (fsa_phone) (rate(fsa_phone_video_lost_total{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval]))",
+     "legendFormat": "phone {{fsa_phone}}"
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "type": "row",
+   "title": "Everything else",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 56,
+    "w": 24,
+    "h": 1
+   }
+  },
+  {
+   "id": 13,
+   "title": "Disc reads",
+   "description": "Time a read takes, over all reads since the game started. Most come in its first seconds, before the first update.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 57,
+    "w": 6,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.5, sum by (le) (fsa_disc_read_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}))",
+     "legendFormat": "typical",
+     "interval": "10s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (fsa_disc_read_duration_seconds_bucket{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}))",
+     "legendFormat": "1 in 20 is slower",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 14,
+   "title": "Wasm memory",
+   "description": "Never shrinks; the limit is 2 GiB.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 57,
+    "w": 6,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "fsa_wasm_memory_size_bytes{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}",
+     "legendFormat": "{{service_instance_id}}",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 15,
+   "title": "Draws a frame",
+   "description": "",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 57,
+    "w": 6,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "max(fsa_frame_draws{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"})",
+     "legendFormat": "draws",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 16,
+   "title": "Thread switches a second",
+   "description": "",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 57,
+    "w": 6,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(fsa_jspi_suspends_total{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__rate_interval]))",
+     "legendFormat": "suspends",
+     "interval": "10s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 17,
+   "title": "Slow frames, waits, slow reads and starts",
+   "description": "Click one for its parts.",
+   "type": "table",
+   "datasource": {
+    "type": "tempo",
+    "uid": "tempo"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 65,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{resource.service.name=\"fsaport\" && resource.service.instance.id=~\"$game\" && resource.deployment.environment.name=~\"$who\" && name=~\"frame.slow|thread.wait|disc.read|startup\"}",
+     "limit": 50,
+     "tableType": "traces"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": ""
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 18,
+   "title": "Presses followed to the phone",
+   "description": "",
+   "type": "table",
+   "datasource": {
+    "type": "tempo",
+    "uid": "tempo"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 65,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{resource.service.name=\"fsaport\" && resource.service.instance.id=~\"$game\" && resource.deployment.environment.name=~\"$who\" && name=\"phone.press\"}",
+     "limit": 50,
+     "tableType": "traces"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": ""
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 19,
+   "title": "Errors, and phones that drop out",
+   "description": "Crashes, the errors in the game's log, and what goes wrong on a phone. A dump of bytes shows as their number and a fingerprint; the Log button on the game page has it whole.",
+   "type": "logs",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 73,
+    "w": 24,
+    "h": 8
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     },
+     "expr": "{service_name=~\"fsaport|fsaport-server\"} | service_instance_id=~\"$game\" | deployment_environment_name=~\"$who\" | severity_text!=\"INFO\" | line_format \"[{{or .fsa_stage \\\"server\\\"}}] {{__line__}}\"",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": ""
+    },
+    "overrides": []
+   },
+   "options": {
+    "showTime": true,
+    "enableLogDetails": true,
+    "wrapLogMessage": true
+   }
+  },
+  {
+   "id": 20,
+   "title": "What happened",
+   "description": "Starting, stages, players and their controllers, phones, saves, and the page opening, hiding and closing. Newest first.",
+   "type": "logs",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 81,
+    "w": 24,
+    "h": 12
+   },
+   "interval": "10s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     },
+     "expr": "{service_name=~\"fsaport|fsaport-server\"} | service_instance_id=~\"$game\" | deployment_environment_name=~\"$who\" | severity_text=\"INFO\" | line_format \"[{{or .fsa_stage \\\"server\\\"}}] {{__line__}}\"",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": ""
+    },
+    "overrides": []
+   },
+   "options": {
+    "showTime": true,
+    "enableLogDetails": true,
+    "wrapLogMessage": true
+   }
+  },
+  {
+   "id": 21,
+   "type": "stat",
+   "title": "Totals",
+   "description": "Sound gaps: the game was late with sound. Records dropped: past the limits a minute, so the lists above are not whole.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 93,
+    "w": 24,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "legendFormat": "Sound gaps",
+     "instant": true,
+     "expr": "sum(max_over_time(fsa_audio_underruns_total{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range]))"
+    },
+    {
+     "refId": "B",
+     "legendFormat": "Disc data read, MB",
+     "instant": true,
+     "expr": "sum(max_over_time(fsa_disc_read_size_bytes_total{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range])) / 1048576"
+    },
+    {
+     "refId": "C",
+     "legendFormat": "Records dropped",
+     "instant": true,
+     "expr": "sum(max_over_time(fsa_telemetry_dropped_total{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range]))"
+    },
+    {
+     "refId": "D",
+     "legendFormat": "Page downloads, MB",
+     "instant": true,
+     "expr": "sum(max_over_time(fsa_page_download_size_bytes_total{service_name=\"fsaport\",service_instance_id=~\"$game\",deployment_environment_name=~\"$who\"}[$__range])) / 1048576"
+    }
+   ]
+  },
+  {
+   "id": 25,
+   "type": "row",
+   "title": "This computer, Chrome and the game server",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 97,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 26,
+   "type": "timeseries",
+   "title": "Processor: cores busy",
+   "description": "Chrome is all of Chrome, with your other tabs. The game is one renderer; drawing is in gpu-process.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 98,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(sum by (service_instance_id) (system_cpu_utilization_ratio{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\",state!=\"idle\"}))",
+     "legendFormat": "whole computer"
+    },
+    {
+     "refId": "B",
+     "expr": "max by (fsa_process) (fsa_browser_cpu{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"})",
+     "legendFormat": "Chrome, {{fsa_process}}"
+    },
+    {
+     "refId": "C",
+     "expr": "sum(rate(process_cpu_time_seconds_total{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"}[$__rate_interval]))",
+     "legendFormat": "game server"
+    }
+   ]
+  },
+  {
+   "id": 27,
+   "type": "timeseries",
+   "title": "Memory",
+   "description": "Chrome counts memory its processes share more than once. The server shows its highest so far. Swap: the kit says pages, but means bytes.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 98,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (fsa_process) (fsa_browser_memory_bytes{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"})",
+     "legendFormat": "Chrome, {{fsa_process}}"
+    },
+    {
+     "refId": "B",
+     "expr": "max(system_swap_usage_pages{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\",state=\"used\"})",
+     "legendFormat": "swapped to disk, whole computer"
+    },
+    {
+     "refId": "C",
+     "expr": "max(fsa_server_memory_peak_bytes{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"})",
+     "legendFormat": "game server, peak"
+    }
+   ]
+  },
+  {
+   "id": 28,
+   "type": "timeseries",
+   "title": "Disk, whole computer",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 105,
+    "w": 8,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "Bps",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (direction) (sum by (service_instance_id,direction) (rate(system_disk_io_bytes_total{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"}[$__rate_interval])))",
+     "legendFormat": "{{direction}}"
+    }
+   ]
+  },
+  {
+   "id": 29,
+   "type": "timeseries",
+   "title": "Network, whole computer",
+   "description": "Without what stays inside the computer, such as the game page and its server.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 105,
+    "w": 8,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "Bps",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (direction) (sum by (service_instance_id,direction) (rate(system_network_io_bytes_total{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\",device=~\"en.*\"}[$__rate_interval])))",
+     "legendFormat": "{{direction}}"
+    }
+   ]
+  },
+  {
+   "id": 30,
+   "type": "timeseries",
+   "title": "Phones, through the relay",
+   "description": "Pictures and presses. Video does not pass here.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 105,
+    "w": 8,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "Bps",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (fsa_phone,direction) (rate(fsa_relay_io_bytes_total{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"}[$__rate_interval]))",
+     "legendFormat": "phone {{fsa_phone}}, {{direction}}"
+    }
+   ]
+  },
+  {
+   "id": 31,
+   "type": "timeseries",
+   "title": "Game server: 1 answer in 20 is slower",
+   "description": "By what was asked for, since the server started.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 112,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le,http_route) ((http_server_request_duration_seconds_bucket{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"})))",
+     "legendFormat": "{{http_route}}"
+    }
+   ]
+  },
+  {
+   "id": 32,
+   "type": "timeseries",
+   "title": "Game server: answers a second",
+   "description": "404 and the like are refusals; 500 is a fault, and is in the errors above.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 112,
+    "w": 12,
+    "h": 7
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{service_name=\"fsaport-server\",deployment_environment_name=~\"$who\"}[$__rate_interval]))",
+     "legendFormat": "{{http_response_status_code}}"
+    }
+   ]
+  }
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "who",
+    "label": "Played by",
+    "type": "custom",
+    "query": "a person : play, a test : test, anyone : .*",
+    "options": [
+     {
+      "text": "a person",
+      "value": "play",
+      "selected": true
+     },
+     {
+      "text": "a test",
+      "value": "test",
+      "selected": false
+     },
+     {
+      "text": "anyone",
+      "value": ".*",
+      "selected": false
+     }
+    ],
+    "multi": false,
+    "includeAll": false,
+    "current": {
+     "text": "a person",
+     "value": "play"
+    }
+   },
+   {
+    "name": "game",
+    "label": "Game",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "query": {
+     "query": "label_values(fsa_telemetry_dropped_total{service_name=\"fsaport\",deployment_environment_name=~\"$who\"},service_instance_id)",
+     "refId": "g"
+    },
+    "refresh": 2,
+    "sort": 2,
+    "multi": true,
+    "includeAll": true,
+    "allValue": ".*",
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    }
+   }
+  ]
+ }
+}

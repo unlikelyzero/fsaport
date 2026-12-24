@@ -43,18 +43,22 @@ def check(tls=None):
     join = lambda who, code=None: Client(hub.port, f'/join?{code or hub.code}.{who}')
 
     assert join('x', 'WRONG1').recv() == ('close', 4003)
+    host.wait('refused 4003')
     four = [join(f'phone{i}') for i in range(4)]
     seats = [json.loads(c.recv())['seat'] for c in four]
     assert sorted(seats) == [0, 1, 2, 3]
+    four[0].send('x' * 20000)                     # as long as a WebRTC answer, and more
+    host.wait(f'{seats[0]} ' + 'x' * 20000)
     assert join('fifth').recv() == ('close', 4004)
+    host.wait('refused 4004')
     four[1].send('i 17')
     host.wait(f'{seats[1]} i 17')
     picture = os.urandom(70000)                   # every length form, both ways
     hub.phones[seats[2]].send(picture)
     assert four[2].recv() == picture
     socket.socket.shutdown(four[3].s, socket.SHUT_RDWR)       # gone without a word
-    host.wait(f'{seats[3]} leave')
-    assert json.loads(join('phone3').recv())['seat'] == seats[3]   # its own seat back
+    host.wait(f'{seats[3]} leave cut')
+    assert json.loads(join('phone3').recv()) == {'seat': seats[3], 'at': '127.0.0.1'}   # its own seat back
     for path in ('/local.iso', '/../serve.py', '/index.html'):
         s = connect(hub.port)
         s.sendall(f'GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'.encode())
@@ -103,7 +107,8 @@ with tempfile.TemporaryDirectory() as d:
     assert 'cannot use' in refused(cert, cert, 'phones.test')
 
 # What the panel says when the name does not lead here.
-phones.lan_ip = lambda: '192.168.1.7'
+ips = {'192.0.2.1': '192.168.1.7', '100.100.100.100': '192.168.1.7'}   # no Tailscale: the same way out
+phones.lan_ip = lambda to='192.0.2.1': ips[to]
 named, found = phones.Hub(8900, 'phones.test'), []
 def lookup(*a):
     if not found: raise socket.gaierror
@@ -115,4 +120,17 @@ assert 'points to 10.0.0.2' in named.warning()
 found = ['192.168.1.7']
 assert named.warning() == ''
 assert phones.Hub(8900).warning() == ''
+
+# The second address, for a player elsewhere: only with Tailscale, and not beside a certificate.
+hub = phones.Hub(8900)
+assert hub.far() == ''
+ips['100.100.100.100'] = '10.8.0.2'               # another VPN
+assert hub.far() == ''
+ips['100.100.100.100'] = '100.101.102.103'
+assert hub.far() == f'http://100.101.102.103:8900/#{hub.code}' and '192.168.1.7' in hub.url()
+assert named.far() == ''
+found = ['100.101.102.103']                       # a name that leads there is right too
+assert named.warning() == ''
+ips['192.0.2.1'] = '100.101.102.103'              # the network's own address is of that kind
+assert hub.far() == ''
 print('ok')

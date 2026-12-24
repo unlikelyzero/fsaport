@@ -21,6 +21,8 @@ picture of its own Link. Step 1 was tried on a real phone, the rest was not yet;
 - The D-pad walks. Four buttons in a block: A item, B sword, R lifts, L gathers
   the Links, and L with a direction makes a formation. Select is the GameCube's X.
 
+- **Whole screen + sound**, a button on the phone, is for a player who cannot see
+  the game's screen: see "Playing from elsewhere" below.
 - Plain `http` unless given a certificate: see "HTTPS" below.
 
 The rest is the plan as it was written before that; step 5 is not built. "Checked" means read in this
@@ -135,6 +137,33 @@ Target: button to game under 50 ms. Expected parts, all estimates: Wi-Fi 5 to
 20 ms, relay under 1 ms, up to one 16.7 ms frame waiting for the next pad read.
 Measure with a time stamp echoed by the game tab before tuning anything.
 
+## Playing from elsewhere
+
+The game runs on this Mac only. A player somewhere else needs a browser, and a
+private network that joins their device to the Mac, such as
+[Tailscale](https://tailscale.com). Never forward port 8900 on the router.
+Tried between two browsers on one Mac; not yet over Tailscale or on a real phone.
+
+1. Put the Mac and the player's device on the same Tailscale network.
+2. Start with `--phones`, and send the player the Tailscale address from the Phones
+   panel, `http://100.x.y.z:8900/#CODE`. It is there when Tailscale runs on the Mac
+   as the game page loads, and not with a certificate, which is for its name only:
+   there, point the name at the Tailscale address. The QR code is the home address.
+3. On the phone, tap **Whole screen + sound**. It remembers this. Sound may start
+   only at the next touch, and the game itself must have had a click or a key.
+
+How it works: the game page sends each such phone 640 x 480 video at 30 frames a
+second, and the sound, by WebRTC. The relay passes on one message each way to set
+that up. There are no STUN or TURN servers, so nothing leaves the private network, and
+nothing works without one. Chrome hides the Mac's address from the phone, so
+the relay tells the phone the one it was reached at. A player in a house or cave
+gets that room instead, as on a phone nearby. Buttons stay on the WebSocket.
+
+Without a video connection the phone gets the whole screen as pictures, with no
+sound, one per round trip; the game page keeps trying for video. If it never
+comes, check that macOS allows Chrome incoming connections (System Settings,
+Network, Firewall). A press takes at least one round trip to show: no setting helps that.
+
 ## HTTPS
 
 Optional. Without a certificate everything works over `http`, and offline.
@@ -248,5 +277,3 @@ four people can.
   and one controller player is enough to pick the controller layout, but whether
   the player-entry screens allow a mix is not checked. This plan assumes all
   phones or all controllers.
-- Is one Mac on home Wi-Fi the only setting, or also play over the internet?
-  This plan covers only the home network.

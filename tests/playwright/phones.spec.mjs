@@ -232,6 +232,88 @@ test('?players=4 starts four Links without phones, and a phone that joins later 
   expect(errors).toEqual([]);
 });
 
+test('a phone far away gets the whole screen as video with sound, and pictures while that is broken', async ({ browser }) => {
+  await startStage('0-1', 0);
+  await host.locator('#canvas').click();               // lets the game make sound
+  const phone = await join(browser);
+  await seated(phone, 0);
+  const pictures = () => phone.evaluate(() => {        // how many come in a second
+    let n = 0;
+    const count = (e) => { n += typeof e.data !== 'string'; };
+    ws.addEventListener('message', count);
+    return new Promise((r) => setTimeout(() => { ws.removeEventListener('message', count); r(n); }, 1000));
+  });
+  const video = phone.locator('#video');
+  expect(await pictures()).toBeGreaterThan(5);
+  await phone.locator('#whole').tap();
+  await expect(video).toBeVisible({ timeout: 15_000 });
+  await expect.poll(pictures).toBe(0);
+  await host.waitForTimeout(6000);                     // the stage's opening
+
+  // The same picture as the game's screen, and still coming.
+  const small = (page, sel) => page.evaluate(async (s) => {
+    const from = document.querySelector(s);
+    const c = Object.assign(document.createElement('canvas'), { width: 12, height: 9 }), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(from, 0, 0, 12, 9);
+    return [...g.getImageData(0, 0, 12, 9).data];
+  }, sel);
+  expect(await phone.evaluate(() => video.videoWidth / video.videoHeight)).toBeCloseTo(4 / 3, 2);
+  const seen = await small(phone, '#video');
+  expect(new Set(seen).size).toBeGreaterThan(8);
+  const png = await host.locator('#canvas').screenshot();
+  const real = await phone.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+    const c = Object.assign(document.createElement('canvas'), { width: 12, height: 9 }), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, 12, 9);
+    return [...g.getImageData(0, 0, 12, 9).data];
+  }, png.toString('base64'));
+  expect(seen.reduce((sum, v, i) => sum + Math.abs(v - real[i]), 0) / seen.length).toBeLessThan(15);
+  const frames = () => phone.evaluate(() => video.getVideoPlaybackQuality().totalVideoFrames);
+  const from = await frames();
+  await host.waitForTimeout(2000);
+  expect(await frames() - from).toBeGreaterThan(30);
+  expect(await phone.evaluate(async () => {            // the sound plays and is not silence
+    const ctx = new AudioContext(), a = ctx.createAnalyser(), d = new Float32Array(a.fftSize);
+    await ctx.resume();
+    ctx.createMediaStreamSource(sound.srcObject).connect(a);
+    let peak = 0;
+    for (let i = 0; i < 50; i++) { await new Promise((r) => setTimeout(r, 60)); a.getFloatTimeDomainData(d); peak = Math.max(peak, ...d); }
+    return !sound.paused && peak;
+  })).toBeGreaterThan(0.005);
+  await phone.screenshot({ path: test.info().outputPath('whole-phone.png') });
+  const [x] = (await views())[0].slice(1);
+  await hold(phone, 0.4, 0);                           // and the buttons still work
+  await expect.poll(async () => (await views())[0][1]).toBeGreaterThan(x + 20);
+  await lift(phone);
+
+  await phone.evaluate(() => { pc.close(); video.hidden = true; });   // the connection breaks
+  await expect.poll(pictures, { timeout: 30_000 }).toBeGreaterThan(5);
+  await expect(video).toBeVisible({ timeout: 60_000 });               // and comes back by itself
+  await phone.reload();                                // it remembers what it wanted
+  await expect(video).toBeVisible({ timeout: 15_000 });
+  await phone.locator('#whole').tap();
+  await expect(video).toBeHidden();
+  await expect.poll(pictures).toBeGreaterThan(5);
+  expect(errors).toEqual([]);
+});
+
+test('a phone that cannot get video sees the whole screen in pictures', async ({ browser }) => {
+  await startStage('0-1');
+  const phone = await join(browser);
+  await phone.evaluate(() => { delete window.RTCPeerConnection; });
+  await seated(phone, 0);
+  await phone.locator('#whole').tap();
+  // 4:3 in a 3:2 screen: black at the sides, which its own part never has.
+  await expect.poll(() => phone.evaluate(() => {
+    const d = document.getElementById('view').getContext('2d').getImageData(0, 0, 480, 320).data;
+    const lit = (x) => Array.from({ length: 320 }, (_, y) => d[(y * 480 + x) * 4 + 1]).filter((v) => v > 20).length;
+    return lit(8) + lit(471) === 0 && lit(240) > 40;
+  }), { timeout: 20_000 }).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 // A badly timed copy of the game's canvas is black. That shows at normal speed, hardly in fast mode.
 test('the picture does not flicker', async ({ browser }) => {
   const phone = await join(browser);
@@ -258,14 +340,14 @@ test('no control overlaps, notch or not, and each button sends its own key', asy
     await phone.setViewportSize({ width, height });
     await phone.evaluate((n) => { document.body.style.padding = `0 ${n}px`; }, notch);
     expect(await phone.evaluate(() => {
-      const box = [...document.querySelectorAll('.k, #pad, #lcd')].map((e) => [e.id, e.getBoundingClientRect()]);
+      const box = [...document.querySelectorAll('.k, #pad, #lcd, #whole, #who')].map((e) => [e.id, e.getBoundingClientRect()]);
       return box.flatMap(([a, p], i) => box.slice(i + 1)
         .filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([b]) => a + '+' + b));
     }), `${width}x${height}, notch ${notch}`).toEqual([]);
   }
   const sent = await phone.evaluate(() => {
     const out = {}, send = ws.send;
-    ws.send = (m) => { if (/^i [1-9]/.test(m)) out.last = +m.slice(2); };
+    ws.send = (m) => { if (/^i [1-9]/.test(m)) out.last = +m.split(' ')[1]; };
     const keys = ['A', 'B', 'L', 'R', 'START', 'SELECT'].map((id) => {
       const r = document.getElementById(id).getBoundingClientRect();
       const at = { pointerId: 9, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true };

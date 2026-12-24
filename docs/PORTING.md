@@ -352,8 +352,8 @@ Worth checking for in any code that misbehaves:
   stage, fade, message windows and live actors, `Module._fsa_dump_threads()`
   the threads, and `Module._fsa_set_dvd_log(1)` every file opened and every
   failed archive lookup; `[pad]` lines show port 0's buttons as they change;
-  for the source line of a stack's `wasm-function[N]:0x3cb690`, with emsdk's
-  environment loaded, `cd build/web && emsymbolizer fsa.wasm 0x3cb690`. It works on
+  for the source line of a stack's `wasm-function[N]:0x3cb690`,
+  `make symbol AT=0x3cb690`. It works on
   the normal build, but only on the very build the stack came from: the page logs
   its id at the start (`[page] build ...`). DevTools reads the same map by itself.
 

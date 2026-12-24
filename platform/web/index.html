@@ -117,6 +117,7 @@
   #phonespanel p { margin: 0 0 10px; color: var(--muted); }
   #phonespanel svg { display: block; width: 100%; border-radius: 6px; }
   #phonespanel a { display: block; margin: 8px 0; color: #9cc4ff; word-break: break-all; -webkit-user-select: text; user-select: text; }
+  #phonespanel code { display: block; margin-top: 4px; color: var(--ink); word-break: break-all; -webkit-user-select: all; user-select: all; }
   #phonespanel ol { margin: 0 0 10px; padding: 0; list-style: none; }
   #phonespanel li { display: flex; justify-content: space-between; padding: 3px 0 3px 10px; border-left: 4px solid; margin-bottom: 3px; }
   #phonespanel li span { color: var(--muted); }
@@ -423,6 +424,7 @@
       return;
     }
     lastLine = line; repeats = 0;
+    window.fsaOtel?.line(line);
     remoteQueue(line, /error|abort|exception/i.test(line));
     logBody.textContent += line + '\n';
     if (logBody.textContent.length > 200000) logBody.textContent = logBody.textContent.slice(-100000);
@@ -552,7 +554,7 @@
     await runtimeReady;
     statusEl.textContent = 'Running';
     Module.fsaDisc = traceDisc(disc);
-    if (window.fsaOtel) fsaOtel.disc(Module.fsaDisc);  // ?otel=1 (docs/OBSERVABILITY.md)
+    if (window.fsaOtel) fsaOtel.disc(Module.fsaDisc);  // tools/serve.py --otel (docs/OBSERVABILITY.md)
     if (discQuery.get('discrecord') === '1') recordDiscBlocks(Module.fsaDisc);
     await Module.fsaSaveInit();
     // ?stage=S or ?stage=S-L: skip the menus and start in stage S, level L.
@@ -965,7 +967,7 @@
 <script src="touch.js"></script>
 <script src="phones.js"></script>
 <script src="gputrace.js"></script>
-<script src="otel.js"></script>
+<!-- otel -->
 <script src="fsa.js"></script>
 </body>
 </html>

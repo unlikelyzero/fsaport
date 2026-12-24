@@ -9,7 +9,7 @@
 // display's refresh rate, plus setTimeout for alarms between retraces.
 Module.fsaSched = {
   waiters: new Map(),
-  suspends: 0,  // for telemetry (platform/web/otel.js)
+  suspends: 0,  // for telemetry (platform/otel/otel.js)
   switchTo(from, to, start) {
     this.suspends++;
     return new Promise((resolve) => {

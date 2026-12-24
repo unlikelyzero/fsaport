@@ -57,6 +57,23 @@ OSTick OSGetTick() {
 extern "C" OSTime (*aurora_os_time_hook)(void);
 OSTime (*aurora_os_time_hook)(void) = nullptr;
 
+// fsaport: worked out once. In a browser each of these calls goes through JavaScript's
+// Date, and the game asks for the time all the time. It also keeps the game's clock from
+// jumping by an hour, and its alarms with it, when daylight saving begins or ends.
+static s64 UtcOffsetSeconds() {
+    std::time_t wallClock = chrono::system_clock::to_time_t(startupTime);
+    std::tm localTm{};
+    std::tm gmTm{};
+#if defined(_WIN32)
+    localtime_s(&localTm, &wallClock);
+    gmtime_s(&gmTm, &wallClock);
+#else
+    localtime_r(&wallClock, &localTm);
+    gmtime_r(&wallClock, &gmTm);
+#endif
+    return static_cast<s64>(mktime(&localTm)) - static_cast<s64>(mktime(&gmTm));
+}
+
 OSTime OSGetTime() {
     if (aurora_os_time_hook)
         return aurora_os_time_hook();
@@ -75,18 +92,7 @@ OSTime OSGetTime() {
     s64 totalMicros = sinceUnix.count();
 
     // Apply local timezone offset
-    std::time_t wallClock = chrono::system_clock::to_time_t(currentTime);
-    std::tm localTm{};
-    std::tm gmTm{};
-#if defined(_WIN32)
-    localtime_s(&localTm, &wallClock);
-    gmtime_s(&gmTm, &wallClock);
-#else
-    localtime_r(&wallClock, &localTm);
-    gmtime_r(&wallClock, &gmTm);
-#endif
-    // Compute UTC offset in seconds
-    s64 utcOffsetSec = static_cast<s64>(mktime(&localTm)) - static_cast<s64>(mktime(&gmTm));
+    static const s64 utcOffsetSec = UtcOffsetSeconds();
 
     s64 secondsSinceGcnEpoch = (totalMicros / 1000000LL) - gcnEpochUnix + utcOffsetSec;
     s64 remainderMicros = totalMicros % 1000000LL;

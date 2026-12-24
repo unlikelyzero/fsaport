@@ -1,0 +1,19 @@
+{
+  "name": "fsaport-otel",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/exporter-logs-otlp-http": "0.303.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "0.303.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
+    "@opentelemetry/resources": "3.2.0",
+    "@opentelemetry/sdk-logs": "3.2.0",
+    "@opentelemetry/sdk-metrics": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "esbuild otel.js --bundle --minify --format=iife --target=es2022 --log-level=warning"
+  }
+}
