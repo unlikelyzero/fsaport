@@ -9,6 +9,14 @@ and your own disc image:
     FSA_ISO=/path/to/game.iso npm test -- --project=fast     # or legit, or parts
     FSA_ISO=/path/to/game.iso npm test -- -g Cave            # one stage
 
+`FSA_DIR=build/final` tests another build than `build/web` (from the repo's root).
+The three `legit` stages take about 6 to 12 minutes each. To run them side by side, start
+each on its own, with ports 100 apart (the phones use the port 50 above) and its own
+output folder, since Playwright empties that folder when it starts (`FSA_ISO` as above):
+
+    FSA_PORT=9000 npm test -- --project=legit -g Cave --output=../../build/suite/cave
+    FSA_PORT=9100 npm test -- --project=legit -g Castle --output=../../build/suite/castle
+
 - `phones.spec.mjs`: phone pages join the game, move their own Links and get a
   steady picture, mixed with a controller, from the title and in a cave
   (docs/PHONE_GBA.md).
@@ -48,6 +56,9 @@ stay within a level there, or start from `new_game.json` with `save: true`.
     echo '.:180' > /tmp/r.txt
     node live.mjs 8853 http://127.0.0.1:8851 '{"stage":"0-1"}' /tmp/r.txt
     curl --data-raw '@1264,2204 collect all' 127.0.0.1:8853
+
+`live.mjs` writes to the route file: it adds each command that works, and `load:` puts
+back an older version. Give it a copy of a route worth keeping.
 
 | command | does |
 |---|---|
@@ -133,6 +144,8 @@ The game dumps its state once a second. `Game.look()` asks for it now: `guard`,
   strike its four posts, then one Link on each pad. Struck too early, it sends the
   Links back to the start with their gems, for another lap. In Hyrule Castle it is
   four eyes; strike each.
+- `rush` can push against a ledge for good when its target is on another floor. Take the
+  stairs first, then `flank` (Hyrule Castle's soldiers).
 - The ball and chain (`SLR3`): arrows do nothing; each sword hit pulls the ball in.
 - `GENE` starts an ambush when crossed, and shuts the doors until its men are beaten.
 - `STBL`, the throne, wants all four in a column against its side.
