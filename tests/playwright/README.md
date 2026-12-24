@@ -21,7 +21,8 @@ output folder, since Playwright empties that folder when it starts (`FSA_ISO` as
   steady picture, mixed with a controller, from the title and in a cave
   (docs/PHONE_GBA.md).
 - `sound.spec.mjs`: no gaps in the sound while a bot thinks, one at most for hitches
-  alike, and each frame counted under its own stage. At normal speed.
+  alike, no freeze while a new shader compiles, and each frame counted under its own
+  stage. At normal speed.
 - `coop.spec.mjs`: which device drives which player in local co-op. Needs no disc.
 - `coop-game.spec.mjs`: a player who joins mid-stage and stays into the next stage,
   playing alone with co-op on, and two players in different rooms.

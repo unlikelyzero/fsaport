@@ -245,6 +245,20 @@ Found on 24 December 2026 (M4 Pro):
 - At normal speed a frame takes 4 to 5 ms and not 1.6: probably because the processor
   slows down when it is mostly idle. Compare fast runs with fast runs only.
 
+Found in a real game the same day (eight minutes, a MacBook and two phones, on battery
+with a build running beside it):
+
+- 59 frames of 0.05 to 0.23 s. Most were spent waiting, probably for one new
+  shader: 50 to 80 ms each when repeated here with shaders the Mac had not seen. Now only an
+  opening scene waits (docs/PORTING.md, "Changes to Aurora").
+- Making the phones' pictures held up every other frame: at its slower moments the end
+  of a frame took 5 ms with two phones, against 2 without. A worker makes them now.
+- From finger to picture 77 ms on average. On one computer it was 46 ms in the middle
+  case and is 35: a press no longer waits its turn for a picture.
+- Phones were cut off six times, three of them 35 to 45 s after joining: probably they locked
+  themselves. They now keep their screen on, and `phone.lost` says `hidden` if one was put
+  away. **Not yet confirmed on a real phone.**
+
 Not measured: bosses, the loading before a stage's first frame, slower computers
 (only Chrome's 4 and 6 times slowed processor).
 

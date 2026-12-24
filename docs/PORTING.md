@@ -331,8 +331,10 @@ Worth checking for in any code that misbehaves:
   later destroys or resets.
   `?allocprobe=1` checks it (docs/DIAGNOSTICS.md).
 - Pipelines a frame needs for the first time compile side by side, with
-  `CreateRenderPipelineAsync`, and the frame waits for them at its end, as for a disc
-  read (`lib/gfx/pipeline_cache.cpp`). One after another they froze a stage's opening
+  `CreateRenderPipelineAsync` (`lib/gfx/pipeline_cache.cpp`). With eight or more, a scene
+  opening, the frame waits for them at its end, as for a disc read. Fewer, in the middle
+  of play, are not waited for: what they draw is missing for the first few frames,
+  instead of the game standing still. Lockstep runs always wait, so pictures match. One after another they froze a stage's opening
   for 1.2 s on a computer that had never drawn it; now for 0.2 to 0.3 s. macOS
   keeps them after that, so to see it again the shaders have to differ.
 - A draw's uniform holds only the matrices its shader names: the current position and

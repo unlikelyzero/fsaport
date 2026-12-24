@@ -232,6 +232,25 @@ test('?players=4 starts four Links without phones, and a phone that joins later 
   expect(errors).toEqual([]);
 });
 
+test('a phone stays awake without https, and says when it is put away', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  const phone = await context.newPage();
+  await phone.addInitScript(() => Object.defineProperty(navigator, 'wakeLock', { value: undefined }));   // as over http
+  await phone.goto(url);
+  await ready(phone);
+  await phone.locator('#B').tap();
+  await expect.poll(() => phone.evaluate(() => !!awake && !awake.paused && awake.currentTime > 0.3)).toBe(true);
+  await host.evaluate(() => { window.why = []; window.fsaOtel = { phoneLost: (n, w) => why.push(w) }; });
+  await phone.evaluate(() => {                         // a locked phone: hidden, and then its connection is cut
+    Object.defineProperty(document, 'hidden', { value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await phone.waitForTimeout(300);
+  await context.setOffline(true);
+  await phone.evaluate(() => { const s = ws; s.onclose = null; clearInterval(1); window.WebSocket.prototype.send = () => {}; });
+  await expect.poll(() => host.evaluate(() => why), { timeout: 15_000 }).toEqual(['hidden']);   // silent for 8 s
+});
+
 test('a phone far away gets the whole screen as video with sound, and pictures while that is broken', async ({ browser }) => {
   await startStage('0-1', 0);
   await host.locator('#canvas').click();               // lets the game make sound

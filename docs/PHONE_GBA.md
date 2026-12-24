@@ -127,7 +127,8 @@ network. It relays; it never parses game data.
 - On a plain `http://` page browsers withhold some features, notably keeping the
   screen awake. iPhones also have no full-screen for ordinary pages (adding to
   the Home Screen gets close). HTTPS lifts the first
-  (next section); the page does not use it to stay awake yet.
+  (next section); without it the page plays a hidden, silent video from the first
+  touch, which should keep the screen on (not yet tried on a real phone).
 - When the player's Link is on the TV, the phone shows what the original did
   (to check against the client's modes), so eyes go to the right screen.
 
@@ -170,7 +171,7 @@ Optional. Without a certificate everything works over `http`, and offline.
 
 **What it gains.** Others on the Wi-Fi can no longer read the join code, buttons
 and pictures, or alter the page. Browsers treat the page as secure, which allows
-features such as keeping the screen awake (not used yet). It makes nothing
+features such as keeping the screen awake (without it a hidden, silent video does that). It makes nothing
 faster and gives iPhones no full screen. **What it costs:** a domain, a DNS
 record that has to follow the Mac, renewals, and phones that need working DNS to join.
 
