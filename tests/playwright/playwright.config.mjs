@@ -4,15 +4,19 @@ import { defineConfig } from '@playwright/test';
 
 const watch = !!process.env.WATCH;
 const port = Number(process.env.FSA_PORT || 8850);
+// The shell fills it in, and Windows' writes it another way.
+const iso = !process.env.FSA_ISO ? '' : process.platform === 'win32' ? '--iso "%FSA_ISO%"' : '--iso "$FSA_ISO"';
 export default defineConfig({
   testDir: '.',
   timeout: (watch ? 60 : 15) * 60_000,
   workers: 1,
   // The playthrough twice over the same driver: `fast` wins every stage with a test
-  // hook, `legit` plays with the pad alone. `parts` is everything else.
+  // hook, `legit` plays with the pad alone. `phone` is a controller and three phones
+  // in one game. `parts` is everything else.
   projects: [
     { name: 'fast', testMatch: 'fast.spec.mjs' },
     { name: 'legit', testMatch: 'legit.spec.mjs' },
+    { name: 'phone', testMatch: 'phone.spec.mjs' },
     { name: 'parts', testMatch: /(bot|coop|coop-game|phones|otel|sound)\.spec\.mjs/ },
   ],
   use: {
@@ -24,7 +28,7 @@ export default defineConfig({
     launchOptions: { args: ['--enable-unsafe-webgpu', watch ? '--autoplay-policy=no-user-gesture-required' : '--mute-audio'] },
   },
   webServer: {
-    command: `python3 tools/serve.py --port ${port} --phones --phones-bind 127.0.0.1 --phones-port ${port + 50} --dir ${process.env.FSA_DIR || 'build/web'} --iso "$FSA_ISO"`,
+    command: `python3 tools/serve.py --port ${port} --phones --phones-bind 127.0.0.1 --phones-port ${port + 50} --dir ${process.env.FSA_DIR || 'build/web'} ${iso}`,
     cwd: '../..',
     port,
   },

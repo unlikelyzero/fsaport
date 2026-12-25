@@ -6,7 +6,7 @@ and your own disc image:
 
     npm install
     FSA_ISO=/path/to/game.iso npm test
-    FSA_ISO=/path/to/game.iso npm test -- --project=fast     # or legit, or parts
+    FSA_ISO=/path/to/game.iso npm test -- --project=fast     # or legit, phone, parts
     FSA_ISO=/path/to/game.iso npm test -- -g Cave            # one stage
 
 `FSA_DIR=build/final` tests another build than `build/web` (from the repo's root).
@@ -17,12 +17,16 @@ output folder, since Playwright empties that folder when it starts (`FSA_ISO` as
     FSA_PORT=9000 npm test -- --project=legit -g Cave --output=../../build/suite/cave
     FSA_PORT=9100 npm test -- --project=legit -g Castle --output=../../build/suite/castle
 
+- `phone.spec.mjs`: a controller and three phones play one real game (below).
 - `phones.spec.mjs`: phone pages join the game, move their own Links and get a
   steady picture, mixed with a controller, from the title and in a cave
   (docs/PHONE_GBA.md).
 - `sound.spec.mjs`: no gaps in the sound while a bot thinks, one at most for hitches
   alike, no freeze while a new shader compiles, and each frame counted under its own
   stage. At normal speed.
+- `gamepad.spec.mjs`: the fake controller through the port's controller code. Needs no build,
+  server or disc: `make test-gamepad`, or `npx playwright test -c gamepad.config.mjs` where
+  there is no make. `.github/workflows/gamepad.yml` runs it on Windows, Linux and macOS.
 - `coop.spec.mjs`: which device drives which player in local co-op. Needs no disc.
 - `coop-game.spec.mjs`: a player who joins mid-stage and stays into the next stage,
   playing alone with co-op on, and two players in different rooms.
@@ -33,6 +37,7 @@ output folder, since Playwright empties that folder when it starts (`FSA_ISO` as
   so tests are independent and run in parallel; only Lake Hylia starts at the title.
 - Both, and the live game, drive the port through the same two files:
 - `game.mjs`: runs the game an exact number of pad reads at a time, from its very first.
+- `devices.mjs`: fake controllers and phones, for tests with several players (below).
 - `bot.mjs`: walks, fights, collects and reads messages by itself, path finding
   on the game's collision map (`fsa_harness_map`).
 - `live.mjs`: a paused game to work out a route with. `"hearts":true` in its start
@@ -50,6 +55,28 @@ recorded routes below are for. `LOG=1` prints each stage as it is reached.
 hour for this one).
 A run started with `stage` has no save file, so its save prompt comes back forever:
 stay within a level there, or start from `new_game.json` with `save: true`.
+
+## A controller and phones together
+
+    make test-phone                        # from the repo's root, with a disc
+    WATCH=1 make test-phone                # in windows: the game and three phones
+    make test-phone BUILD=build/mine       # while someone is using build/web
+
+`phone.spec.mjs` plays the start of Hyrule Castle with buttons only. Three phones join by
+the page's link, a controller by Start. Each moves their own Link, two lift a stone that one
+cannot, a phone goes down the stairs under it and sees the cave, comes back, and all walk to
+the castle's gate. The gate opens from a lever at the cave's far end, which the test does not
+reach. Each run leaves `seen.json` in `test-results/`: players, actors and map after
+every step, to see why one failed or to plan the next.
+
+Each player is a `Bot` on a `Seat` (`devices.mjs`), so the words below work for each of
+them, except those that steer several Links from one pad (`solo`, `together`, `posts`,
+`push`, `shove`, `loose`, `claws`, `chase`). `together(game, [[seat, 'L+R:60'], ...])` moves several at once.
+
+**Fake controllers.** `fakePads` replaces `navigator.getGamepads`, so the port's own controller
+code runs, without a driver, also headless, and the same on Windows, Linux and macOS. Chrome's DevTools protocol has no
+controller input (checked in Chrome 159). Not covered: Chrome's own reading of real controllers,
+their layouts in the browser, rumble, and Switch 2 controllers over USB and Bluetooth. Those need a real one.
 
 ## Working out a route
 
@@ -170,6 +197,6 @@ The game dumps its state once a second. `Game.look()` asks for it now: `guard`,
   add a new word rather than change an old one, or record the route again.
 - Lake Hylia once timed out in the opening (`new_game.json`, step 11) with three
   games running at once; it passes alone. The cause is not known.
-- Several players: `game.mjs` drives port 0 only, so no test plays a stage with four.
+- Several players: `phone.spec.mjs` plays only the start of a stage with four.
   `make perf PLAYERS=4` steers four, each their own way, through the page's gamepad code
   (`together` in `perf.mjs`). The harness can also connect ports 1-3 and add players (`pads`, `players_on_stage` in docs/HARNESS.md).

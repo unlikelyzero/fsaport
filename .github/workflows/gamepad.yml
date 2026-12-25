@@ -1,0 +1,30 @@
+# The controllers on every system. Needs no build and no disc.
+name: Controllers
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gamepad:
+    strategy:
+      fail-fast: false
+      matrix:
+        # An Intel Mac: GitHub had none of its others free.
+        os: [windows-latest, ubuntu-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tests/playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node ../../tools/pads_test.mjs
+      - run: npx playwright test -c gamepad.config.mjs
