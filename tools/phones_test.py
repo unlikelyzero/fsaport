@@ -134,3 +134,14 @@ assert named.warning() == ''
 ips['192.0.2.1'] = '100.101.102.103'              # the network's own address is of that kind
 assert hub.far() == ''
 print('ok')
+
+# The game page hears of a new address while it runs.
+ips.update({'192.0.2.1': '192.168.1.7', '100.100.100.100': '192.168.1.7'})
+phones.FOLLOW_S, host = 0.01, FakeHost()
+hub.host = host
+sent = hub.tell_address(host)
+threading.Thread(target=hub.follow_address, args=(host, sent), daemon=True).start()
+time.sleep(0.1)
+assert len(host.got) == 1                         # the same address is not sent again
+ips.update({'192.0.2.1': '10.0.0.9', '100.100.100.100': '10.0.0.9'})
+host.wait(json.dumps({'url': f'http://10.0.0.9:8900/#{hub.code}', 'far': ''}))

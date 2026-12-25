@@ -152,6 +152,11 @@ var FsaPads = (function () {
     'switch-hid': { src: 'gamecontrollerdb 030000007e0500000920000000000000 "Nintendo Switch Pro Controller", Windows / Mac OS X',
       spec: { b: { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, back: 8, start: 9, ls: 10, rs: 11, guide: 12 },
               ax: { lx: 0, ly: 1, rx: 2, ry: 3 }, lt: ['b6'], rt: ['b7'], dpad: 'hat' } },
+    // Switch 2 Pro Controller, raw HID. Its sticks are X, Y, Rx, Rz (Chrome
+    // numbers axes by usage: 0, 1, 3, 5) with up positive.
+    'switch2-hid': { src: 'gamecontrollerdb 030000007e0500006920000001010000 "Nintendo Switch 2 Pro Controller", Mac OS X; axes from its report descriptor',
+      spec: { b: { a: 0, b: 1, x: 2, y: 3, rb: 4, start: 6, rs: 7, down: 8, right: 9, left: 10, up: 11, lb: 12, back: 14, ls: 15, guide: 16 },
+              ax: { lx: 0, ly: 1, rx: 3, ry: 5 }, upPositive: true, lt: ['b13'], rt: ['b5'], dpad: 'buttons' } },
     // Joy-Con pair as one pad (Linux joycond "Combined Joy-Cons").
     'joycon-pair': { src: 'gamecontrollerdb 060000007e0500000620000000000000 "Nintendo Switch Combined Joy-Cons", Linux',
       spec: { b: { a: 0, b: 1, y: 2, x: 3, lb: 5, rb: 6, back: 9, start: 10, guide: 11, ls: 12, rs: 13,
@@ -208,12 +213,76 @@ var FsaPads = (function () {
         } else name = 'xbox-win-hid';
         break;
       case 'ps': name = os === 'linux' ? 'ps-linux' : 'ps-hid'; break;
-      case 'switch': name = os === 'linux' ? 'switch-linux' : 'switch-hid'; break;
+      case 'switch': name = info.product === SWITCH2_PRO ? 'switch2-hid' : os === 'linux' ? 'switch-linux' : 'switch-hid'; break;
       case 'joycon-pair': name = 'joycon-pair'; break;
       case 'joycon-l': case 'joycon-r': name = info.family; break;
       case '8bitdo': name = os === 'linux' ? '8bitdo-linux' : '8bitdo-hid'; break;
     }
     return Object.assign(layout(name), { info, os });
+  }
+
+  // --- Waking a Switch 2 Pro Controller ------------------------------------------------
+  // Over USB it sends no input until it gets these commands on its own bulk
+  // interface (1), next to the HID one the browser reads. From SDL's
+  // SDL_hidapi_switch2.c; the lengths are in byte 5.
+  const SWITCH2_PRO = '2069';
+  const SWITCH2_WAKE = [
+    [0x07, 0x91, 0, 0x01, 0, 0, 0, 0],
+    [0x0c, 0x91, 0, 0x02, 0, 4, 0, 0, 0x27, 0, 0, 0],
+    [0x11, 0x91, 0, 0x01, 0, 0, 0, 0],
+    [0x0a, 0x91, 0, 0x08, 0, 0x14, 0, 0, 1, 255, 255, 255, 255, 255, 255, 255, 255, 0x35, 0, 0x46, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0x0c, 0x91, 0, 0x04, 0, 4, 0, 0, 0x27, 0, 0, 0],
+    [0x01, 0x91, 0, 0x0c, 0, 0, 0, 0],
+    [0x01, 0x91, 0, 0x01, 0, 0, 0, 0],
+    [0x08, 0x91, 0, 0x02, 0, 4, 0, 0, 1, 0, 0, 0],
+    [0x03, 0x91, 0, 0x0a, 0, 4, 0, 0, 0x09, 0, 0, 0],                       // report 9, the one its descriptor describes
+    [0x03, 0x91, 0, 0x0d, 0, 8, 0, 0, 1, 0, 255, 255, 255, 255, 255, 255],  // start sending
+  ];
+  // dev: a WebUSB device. It is left open, as SDL does.
+  async function wakeSwitch2(dev) {
+    if (!dev.opened) await dev.open();
+    if (!dev.configuration) await dev.selectConfiguration(1);
+    const itf = dev.configuration.interfaces.find((i) => i.interfaceNumber === 1);
+    const ends = itf.alternate.endpoints;
+    const end = (dir) => ends.find((e) => e.type === 'bulk' && e.direction === dir).endpointNumber;
+    if (!itf.claimed) await dev.claimInterface(1);
+    for (const cmd of SWITCH2_WAKE) {
+      await dev.transferOut(end('out'), new Uint8Array(cmd));
+      // Its answer; not every command need have one.
+      await Promise.race([dev.transferIn(end('in'), 64).catch(() => {}), new Promise((r) => setTimeout(r, 100))]);
+    }
+  }
+
+  // --- Joy-Con 2 (Switch 2) over Bluetooth LE ----------------------------------------
+  // They are no HID devices, so no browser lists them as gamepads: fsa_coop.js
+  // reads them with Web Bluetooth and adds what joycon2 makes of each report
+  // to the browser's list. Protocol: github.com/ndeadly/switch2_controller_research
+  // (bluetooth_interface.md, hid_reports.md "Input Report 0x05").
+  const JOYCON2 = {
+    company: 0x0553, products: { L: 0x2067, R: 0x2066 },
+    service: 'ab7de9be-89fe-49ad-828f-118f09df7fd0', input: 'ab7de9be-89fe-49ad-828f-118f09df7fd2',
+    command: '649d4ac9-8eb7-4e6c-af44-1ea54fe5f005',
+    left: 'cc1bbbb5-7354-4d32-a716-a81cb241a32a',   // a characteristic only the left one has
+    start: [[0x0c, 0x91, 1, 0x02, 0, 4, 0, 0, 0x2f, 0, 0, 0], [0x0c, 0x91, 1, 0x04, 0, 4, 0, 0, 0x2f, 0, 0, 0],  // choose, then turn on what it reports
+            [0x09, 0x91, 1, 0x07, 0, 8, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]],                                       // its first light on: connected
+  };
+  // Held sideways, rail up. Standard button -> [byte, bit] in the report.
+  const JOYCON2_BITS = {
+    L: { 0: [6, 8], 1: [6, 1], 2: [6, 2], 3: [6, 4], 5: [6, 0xc0], 6: [6, 0x20], 7: [6, 0x10], 8: [5, 0x20], 9: [5, 1], 10: [5, 8] },
+    R: { 0: [4, 8], 1: [4, 2], 2: [4, 4], 3: [4, 1], 5: [4, 0xc0], 6: [4, 0x20], 7: [4, 0x10], 8: [5, 0x10], 9: [5, 2], 10: [5, 4] },
+  };
+  const JOYCON2_THROW = 1400;  // a stick's way from its centre, of 2048; short, so every stick reaches full
+  // d: the report's bytes; mem: kept for this Joy-Con. -> a Gamepad in the standard mapping
+  function joycon2(d, side, index, mem) {
+    const at = side === 'L' ? 10 : 13;
+    const raw = [d[at] | (d[at + 1] & 15) << 8, d[at + 1] >> 4 | d[at + 2] << 4];
+    // Uncalibrated: where it is at first is the centre, unless it is being held.
+    if (!mem.centre) mem.centre = raw.map((v) => (Math.abs(v - 2048) < 300 ? v : 2048));
+    const [x, y] = raw.map((v, i) => Math.max(-1, Math.min(1, (v - mem.centre[i]) / JOYCON2_THROW)));
+    const bits = JOYCON2_BITS[side], turn = side === 'L' ? -1 : 1;
+    return { id: `Joy-Con 2 ${side} (Vendor: 057e Product: ${JOYCON2.products[side].toString(16)})`, index, connected: true, mapping: 'standard',
+      axes: [turn * y, turn * x, 0, 0],
+      buttons: Array.from({ length: 17 }, (_, i) => { const on = !!(bits[i] && d[bits[i][0]] & bits[i][1]); return { pressed: on, touched: on, value: on ? 1 : 0 }; }) };
   }
 
   // --- Reading ----------------------------------------------------------------------
@@ -291,7 +360,8 @@ var FsaPads = (function () {
     const o = {};
     for (const k of BUTTONS) o[k] = spec.b[k] !== undefined && prs(b[spec.b[k]]);
     const a = (k) => (spec.ax[k] !== undefined ? Math.max(-1, Math.min(1, Number(ax[spec.ax[k]]) || 0)) : 0);
-    o.lx = a('lx'); o.ly = a('ly'); o.rx = a('rx'); o.ry = a('ry');
+    const up = spec.upPositive ? -1 : 1;
+    o.lx = a('lx'); o.ly = up * a('ly'); o.rx = a('rx'); o.ry = up * a('ry');
     o.lt = readTrigger(gp, spec.lt, mem);
     o.rt = readTrigger(gp, spec.rt, mem);
     if (spec.dpad === 'hat' || (spec.dpad && spec.dpad.axes)) {
@@ -376,6 +446,6 @@ var FsaPads = (function () {
                  [P.UP, 'Up'], [P.DOWN, 'Down'], [P.LEFT, 'Left'], [P.RIGHT, 'Right']];
   const buttonNames = (bits) => NAMES.filter(([m]) => bits & m).map(([, n]) => n);
 
-  return { P, LAYOUTS, identify, layoutFor, read, toGC, options, stick, hatDir, platformOf, buttonNames, BUTTONS };
+  return { P, LAYOUTS, SWITCH2_PRO, wakeSwitch2, JOYCON2, joycon2, identify, layoutFor, read, toGC, options, stick, hatDir, platformOf, buttonNames, BUTTONS };
 })();
 if (typeof module === 'object' && module && module.exports) module.exports = FsaPads;
