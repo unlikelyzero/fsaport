@@ -173,6 +173,9 @@ Module.fsaCoopInit = function () {
   }
   const active = (st) => st.buttons || st.sx || st.sy || st.cx || st.cy || st.tl > 30 || st.tr > 30;
 
+  const joycons = new Map();  // Bluetooth device -> its Gamepad (Joy-Con 2, below)
+  const allPads = () => [...(navigator.getGamepads ? navigator.getGamepads() : []), ...joycons.values()];
+
   // --- Players ------------------------------------------------------------------
   let enabled = false;
   const now = () => performance.now();
@@ -241,7 +244,7 @@ Module.fsaCoopInit = function () {
     // Until someone joins with them, the arrows are player 1's C-stick (formations).
     if (kbB.slot <= 0) Object.assign(kbB.st, { cx: kbB.st.sx, cy: kbB.st.sy, sx: 0, sy: 0 });
     touch.st = touchSt;
-    const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gps = allPads();
     const seen = new Set();
     for (const gp of gps) {
       if (!gp || !gp.connected) continue;
@@ -387,6 +390,31 @@ Module.fsaCoopInit = function () {
     navigator.usb.addEventListener('disconnect', (e) => woken.delete(e.device));
   }
 
+  // --- Joy-Con 2 over Bluetooth (FsaPads.joycon2) -----------------------------------
+  // Chrome lists the ones whose SYNC button was held; a click for each.
+  let nextJoycon = 100;  // past every index the browser gives
+  async function joyconAsk() {
+    const J = FsaPads.JOYCON2;
+    try {
+      const dev = await navigator.bluetooth.requestDevice({ optionalServices: [J.service], filters: Object.values(J.products).map((p) =>
+        ({ manufacturerData: [{ companyIdentifier: J.company, dataPrefix: new Uint8Array([1, 0, 3, 0x7e, 5, p & 255, p >> 8]) }] })) });
+      const service = await (await dev.gatt.connect()).getPrimaryService(J.service);
+      const chars = await service.getCharacteristics();
+      const find = (uuid) => chars.find((c) => c.uuid === uuid);
+      const side = find(J.left) ? 'L' : 'R', index = nextJoycon++, mem = {}, input = find(J.input);
+      dev.addEventListener('gattserverdisconnected', () => { joycons.delete(dev); log(`Joy-Con 2 ${side} disconnected`); }, { once: true });
+      input.addEventListener('characteristicvaluechanged', ({ target: { value: v } }) => {
+        if (v.byteLength >= 16 && dev.gatt.connected) joycons.set(dev, FsaPads.joycon2(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), side, index, mem));
+      });
+      await input.startNotifications();
+      for (const cmd of J.start) {
+        await find(J.command).writeValueWithoutResponse(new Uint8Array(cmd));
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      log(`Joy-Con 2 ${side} connected`);
+    } catch (e) { log(`Joy-Con 2 not connected: ${e.message}`); }
+  }
+
   // --- Rumble ---------------------------------------------------------------------
   // The game's motor commands per port (Module.fsaPadMotor, from
   // platform/coop.cpp's hook in Aurora's PADControlMotor; PAD_MOTOR_STOP 0,
@@ -474,7 +502,7 @@ Module.fsaCoopInit = function () {
       if (s === 0 && !id) dev = dev + (devs.size > 1 ? ' (all free devices)' : '');
       rows.push([s, dev, !id && s > 0]);
     }
-    const key = JSON.stringify(rows) + (now() < hintUntil) + padSeen + rumbleOn + !!testPanel + canWake();
+    const key = JSON.stringify(rows) + (now() < hintUntil) + padSeen + rumbleOn + !!testPanel + canWake() + joycons.size;
     if (key === lastRoster && !force) return;
     lastRoster = key;
     box.replaceChildren();
@@ -509,6 +537,8 @@ Module.fsaCoopInit = function () {
       btn('+ Join', 'A new player with the touch pad (or press Start / Guide on a gamepad, ; on the keyboard)',
           () => { if (!join(touch)) { const d = [...devs.values()].find((x) => x.slot < 0 && x.id !== p1Recent); if (d) join(d); } });
     if (padSeen) btn(rumbleOn ? 'Rumble on' : 'Rumble off', 'Controller rumble (?rumble=0 turns it off)', () => setRumble(!rumbleOn), rumbleOn);
+    if (navigator.bluetooth && joycons.size < SLOTS)
+      btn('+ Joy-Con 2', 'A Switch 2 Joy-Con over Bluetooth, held sideways: hold its SYNC button until its lights run, then choose it in the list', joyconAsk);
     if (canWake()) btn('Wake Switch 2 pad', 'A Switch 2 Pro Controller on a USB cable stays silent until the page wakes it: choose it in the list', wakeAsk);
     btn('Pads', 'Controller test: each pad\'s raw buttons and axes and what the game gets', () => padtest(!testPanel), !!testPanel);
     box.append(bar);
@@ -548,7 +578,7 @@ Module.fsaCoopInit = function () {
     const list = el.querySelector('.pads');
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const draw = () => {
-      const gps = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((g) => g && g.connected);
+      const gps = allPads().filter((g) => g && g.connected);
       if (!gps.length) { list.innerHTML = '<div class="none">No controller yet. Browsers show a pad only after one of its buttons is pressed on this page.</div>'; return; }
       list.innerHTML = gps.map((gp) => {
         const d = devs.get('pad' + gp.index);

@@ -263,6 +263,22 @@ for (const [name, L] of Object.entries(F.LAYOUTS)) {
   await F.wakeSwitch2(dev);
   ok(sent[0] === 1 && sent.length === 11 && sent.slice(1).every(([n, whole]) => n === 2 && whole), 'switch2: wakes with whole commands, answered or not');
 }
+// --- Joy-Con 2, sideways ---
+{
+  const report = (at, x, y, bits = {}) => { const d = new Uint8Array(63); d.set([x & 255, x >> 8 | (y & 15) << 4, y >> 4], at); for (const [i, v] of Object.entries(bits)) d[i] = v; return d; };
+  const run = (side, mem, d) => gc(F.joycon2(d, side, 100, mem), 'MacIntel');
+  const l = {}, r = {};
+  eq([run('L', l, report(10, 2100, 1990)).st.sx, run('L', l, report(10, 2100, 1990)).st.sy], [0, 0], 'joycon2: rests at its own centre');
+  let s = run('L', l, report(10, 3600, 1990, { 6: 8 | 0x10, 5: 1 })).st;       // stick to its right side: up, held sideways
+  eq([s.sx, s.sy > 100, s.buttons, s.tr], [0, true, P.A | P.R | P.START, 255], 'joycon2 L: up; Left is the bottom button, SR is R, - is Start');
+  s = run('L', l, report(10, 2100, 600)).st;
+  ok(s.sx > 100 && s.sy === 0, 'joycon2 L: its own down is right');
+  run('R', r, report(13, 2048, 2048));
+  s = run('R', r, report(13, 600, 2048, { 4: 8 | 2, 5: 2 })).st;
+  eq([s.sx, s.sy > 100, s.buttons], [0, true, P.A | P.B | P.START], 'joycon2 R: its own left is up; A bottom, X right, + is Start');
+  s = run('R', r, report(13, 2048, 3500)).st;
+  ok(s.sx > 100 && s.sy === 0, 'joycon2 R: its own up is right');
+}
 // --- the hat axis decoder ---
 eq([F.hatDir(9 / 7), F.hatDir(0), F.hatDir(-1), F.hatDir(1)], [[0, 0], [0, 0], [0, -1], [-1, -1]], 'hatDir: rest 9/7, unreported 0, up, up-left');
 // --- options -----------------------------------------------------------------------------------
