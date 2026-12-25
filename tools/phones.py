@@ -12,7 +12,7 @@ Game -> phone: the same, or binary: first byte the seat, rest a picture.
 A phone that wants the whole screen with sound gets it by WebRTC, straight from
 the game page; only the two messages that set that up pass through here.
 """
-import base64, hashlib, hmac, http.server, ipaddress, json, re, secrets, select, socket, ssl, struct, threading
+import base64, hashlib, hmac, http.server, ipaddress, json, re, secrets, select, socket, ssl, struct, threading, time
 
 GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'  # no 0/O, 1/I/L
@@ -110,6 +110,8 @@ class Socket:
                 data = b''.join(parts)
                 return data.decode('utf-8', 'replace') if kind == 1 else data
 
+FOLLOW_S = 3
+
 def lan_ip(to='192.0.2.1'):
     # The address other machines see: which interface a packet would leave by (none is sent).
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -158,6 +160,21 @@ class Hub:
         if host:
             host.send(text)
 
+    def tell_address(self, ws):
+        news = {'url': self.url(), 'far': self.far()}
+        ws.send(json.dumps(news))
+        warn = self.warning()  # after the address: looking the name up can take a while
+        if warn:
+            ws.send(json.dumps({**news, 'warn': warn}))
+        return news['url'], news['far'], lan_ip()
+
+    def follow_address(self, ws, sent):
+        # This computer may join another network while the game runs.
+        while self.host is ws:
+            time.sleep(FOLLOW_S)
+            if self.host is ws and sent != (self.url(), self.far(), lan_ip()):
+                sent = self.tell_address(ws)
+
     def run_host(self, handler):
         """The game page's socket. The newest page wins."""
         ws = Socket(handler, 1 << 20)
@@ -166,11 +183,8 @@ class Hub:
             here = [i for i, p in enumerate(self.phones) if p]
         if old:
             old.close(4001, 'another game page took over')
-        news = {'url': self.url(), 'far': self.far()}
-        ws.send(json.dumps(news))
-        warn = self.warning()  # after the address: looking the name up can take a while
-        if warn:
-            ws.send(json.dumps({**news, 'warn': warn}))
+        sent = self.tell_address(ws)
+        threading.Thread(target=self.follow_address, args=(ws, sent), daemon=True).start()
         for i in here:
             ws.send(f'{i} join')
         try:

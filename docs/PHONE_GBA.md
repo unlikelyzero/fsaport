@@ -104,7 +104,8 @@ network. It relays; it never parses game data.
 ### 4. Pairing and safety
 
 - The game page shows a QR code: the Mac's address and a random code for the
-  session. The relay refuses a socket without it, and any fifth player.
+  session. The relay refuses a socket without it, and any fifth player. When the
+  Mac joins another network, the code changes to the new address in seconds.
 - The first phone is player 1, and so on; the page shows who is who in the
   Link's colour. Each phone keeps a token, so a locked or refreshed phone gets
   its own Link back.
