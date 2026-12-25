@@ -18,6 +18,7 @@ in a house or cave, its own screen. Step 1 was tried on a real phone, the rest w
   Mac draws it, `gba_gcview.cpp`; sent as JPEG, option B below), and the TV shows no
   corner view. Over it the phone draws the hearts, Force Gems, item and what is being
   said, which the game sends to the GBA only (`fsa_phone_status`). The item is an emoji
+  (each was held and used in the game to match its number)
   and the letters are the phone's own; the text's colours are left out. The original's screens:
   [Zelda Wiki](https://zeldawiki.wiki/wiki/Game_Boy_Advance_Screen).
 - A phone that leaves lets go of its buttons. After 10 seconds its Link follows

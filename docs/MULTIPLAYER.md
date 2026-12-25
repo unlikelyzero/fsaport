@@ -89,7 +89,8 @@ GameCube, `RECV` 0x02 means the GameCube's last word is still unread.
 
        bits 16-23  GBA keys 0-7 (A B Select Start Right Left Up Down)
        bits  8-9   GBA keys 8-9 (R L)
-       bit  15     unknown (pollInputs copies it to field_0xe6)
+       bit  15     the message is on the GBA's screen, whole (pollInputs copies it to
+                   field_0xe6). Only then does the game take a press for it
        bits  0-7   check byte: fn_803006E8 (a CRC, polynomial 0xCD) over bits 8-23
        bits 24-31  the GBA's acknowledgement: 2 = file received, 3 = message received
 
@@ -220,7 +221,7 @@ int FsaGbaDetach(int chan);
 | `game/src/port/gba_gcview.cpp` + Aurora readback: the GameCube-drawn GBA screen (approach B) | done ("GBA screen") |
 | `platform/web/fsa_gba.js`: `?gba=`, keys for ports 2-4, panel | done |
 | harness: `"pad"` on script steps, entry-screen globals; `tools/harness_scripts/mp_{2,3,4}_stage_1_0.json` | done |
-| the client's own screens (overworld, messages, HUD) | **not known** without the client (docs/GBA-CLIENT.md) |
+| the client's own screens (overworld, messages, HUD) | done on phones, drawn by the phone (docs/PHONE_GBA.md); the native rebuild has none (docs/GBA-CLIENT.md) |
 | a network peer, rooms | **not done**: the decision of §4 comes first |
 
 Runs (build of this branch, `tools/serve.py --diag logs/diag-mp`, own Chromium
@@ -352,7 +353,7 @@ Cave (player 1, layer 12; read 1491; 10.3 % of pixels differ).
 House (player 2, layer 9; read 2440; 17.0 % differ).
 
 Overworld (player 2 at the start, read 1357): the GameCube draws nothing; the
-native screen is the backdrop (what the client shows here is not known).
+native screen is the backdrop (the client says to look at the TV: GBA-CLIENT.md, item 1).
 
 - **Structure matches**: the same room, layers, objects (pots, stools, bed,
   fire place), the same sprites at the same places, the player's Link with
@@ -607,8 +608,13 @@ there).
 - Every browser: no pad until a button is pressed on the page (the hint);
   `gamepadconnected` then fires. A tab in the background gets no input.
 
-**Verified** (no physical controller was available here: nothing was tested
-on real hardware or in Firefox / Safari):
+**On real hardware** (Chrome on a Mac, 24 and 25 December 2026): a Switch Pro Controller and
+a Switch 2 Pro Controller over USB, and two Joy-Con 2, played. Not checked: every button of a
+Joy-Con 2, and an 8BitDo on a Mac. That one gets `8bitdo-hid`, a layout taken from Windows, so
+its buttons may be wrong; the roster's **Pads** shows what it sends. Nothing was tested in Firefox or
+Safari.
+
+**Verified** with made-up controllers:
 
 - `node tools/pads_test.mjs`: 264 checks on synthetic Gamepad snapshots built
   as each browser reports each family (ids in the Chrome / Firefox / Safari
@@ -899,7 +905,7 @@ Verified vs assumed for this recommendation: the record and file traffic and
 its sizes are measured (§3); that a GBA screen can be rebuilt from them
 natively is **verified for rooms** (the native rebuild matches the
 GameCube's own drawing of the same records, "GBA screen"; the overworld,
-message and HUD screens of the client are not known); the network latency
+message and HUD screens are not rebuilt, but phones draw their own); the network latency
 behaviour is read from the code (the game reads keys, it never waits for
 them), not measured over a network.
 

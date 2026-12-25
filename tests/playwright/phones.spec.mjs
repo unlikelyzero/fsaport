@@ -231,8 +231,20 @@ test('a player in a cave sees it on their phone, and the game\'s screen stays cl
   await expect(phones[0].locator('#gems')).toHaveText(/^\d+$/);
   await expect(phones[0].locator('#item')).toBeVisible();
   await expect(phones[0].locator('#talk')).toBeHidden();
-  expect(await host.evaluate(() => Module._fsa_test_say(0, 0x151))).toBe(1);
-  await expect(phones[0].locator('#talk')).toHaveText("There's an item!\nLift it with the R Button!", { useInnerText: true });
+  // A conversation: the text comes on the phone, A turns the page and ends it.
+  const talk = phones[0].locator('#talk'), pressA = async () => {
+    const r = await phones[0].locator('#A').boundingBox();
+    await phones[0].cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] });
+    await host.waitForTimeout(150); await lift(phones[0]);
+  };
+  await host.evaluate(() => Module._fsa_test_talker(0, 0x29e));
+  await host.waitForTimeout(500);
+  await hold(phones[0], 0, -0.4); await host.waitForTimeout(300); await lift(phones[0]);   // face him
+  for (const text of [/^Curse that/, /^(?!Curse that)./, /^$/, /^Curse that/]) {   // two pages, away, and again
+    await pressA();
+    await expect(talk).toHaveText(text, { timeout: 10_000 });
+    await host.waitForTimeout(300);
+  }
   await expect(phones[1].locator('#talk')).toBeHidden();
   await phones[0].screenshot({ path: test.info().outputPath('cave-phone.png') });
   await host.screenshot({ path: test.info().outputPath('cave-game.png') });

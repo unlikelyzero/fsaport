@@ -440,7 +440,8 @@ Keep it if `thread.wait` explains slow frames in real play. If it does not, dele
 
 - A real `thread.wait`: none has happened yet. (A long game is checked: 23 minutes of
   stage 0-1, played by the bot, arrived with all of its 77,100 frames.)
-- Real phones over Wi-Fi: the tests use a phone page on the same machine.
+- More than two real phones. Two were recorded over Wi-Fi in a real game ("Found in a real
+  game" above); the tests use phone pages on the same machine.
 
 ## Sources
 
