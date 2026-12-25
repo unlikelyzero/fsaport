@@ -16,6 +16,7 @@ import { fakePads, Pad, Phone, Seat, together } from './devices.mjs';
 const minutes = (n) => ({ timeout: n * 60_000 * (process.env.WATCH ? 5 : 1) });
 const INDOORS = 8;                                     // layers from here on are houses and caves
 const leadsTo = (warp) => { const n = warp.mSpawnParam_0x90 >> 24 & 7; return n && n + 7; };   // act_warp.cpp
+const MSG = 'lbl_8053AD78->mWindows[0]->field_0x24';     // not 0 while a message is open
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 let game, bots = [], log = [];
@@ -78,6 +79,16 @@ test('three phones and a controller play the start of Hyrule Castle together', a
     await game.move('.:120');
     expect(await page.evaluate(() => fsaCoop.state().slots)).toEqual(['phone0', 'phone1', 'phone2', 'pad0']);
     expect(await page.evaluate(() => Module._fsa_coop_state() & 15), 'the game has four players').toBe(15);
+    // Some messages wait for the player they are for (the P1 beside the owl's), so everybody presses A, whoever is steering.
+    const say = async () => {
+      for (let i = 0; i < 40; i++) {
+        await game.move('.:120');
+        if (!(await game.look()).globals[MSG]) return;
+        await all('.+A:3');
+      }
+      throw new Error('message does not end, whoever presses A');
+    };
+    for (const bot of bots) bot.say = say;
     await bots[0].play('say');
     await note('everybody is in');
   }, minutes(3));
@@ -99,12 +110,24 @@ test('three phones and a controller play the start of Hyrule Castle together', a
 
   const [green, red, blue, purple] = bots;             // red is on a phone, purple has the controller
   await test.step('all go north, to the next screen', async () => {
-    for (const [i, bot] of bots.entries()) await bot.play(`@${[752, 784, 752, 784][i]},${[2712, 2712, 2736, 2736][i]}?`);
-    let s = await game.look();
-    for (let i = 0; i < 10 && s.players.some((p) => p.mPos[1] > 2688); i++) {
-      await all('U:30', bots.filter((_, k) => s.players[k].mPos[1] > 2688));
-      await game.move('.:30');
+    // The owl stops the first who comes within 80 of it, speaks to him and flies off.
+    const owl = async () => (await game.look()).actors.some((a) => a.mActorId === 'KEPO');
+    await green.play('@768,2896');
+    for (let i = 0; i < 30 && await owl(); i++) {
+      if ((await game.look()).players[0].mPos[1] > 2872) await all('U:6', [green]);
+      await green.say();
+    }
+    await note('the owl has spoken');
+    expect(await owl(), 'the owl has left').toBe(false);
+    // The screen changes once all four are at its edge. A soldier may knock one back on the way.
+    let s;
+    for (let i = 0; i < 6; i++) {
       s = await game.look();
+      const late = [0, 1, 2, 3].filter((k) => s.players[k].mPos[1] > 2688);
+      if (!late.length) break;
+      for (const k of late) if (s.players[k].mPos[1] > 2740) await bots[k].play(`@${[752, 784, 752, 784][k]},${[2712, 2712, 2736, 2736][k]}?`);
+      await all('U:60', late.map((k) => bots[k]));
+      await game.move('.:60');
     }
     await game.move('.:60');
     s = await note('the screen with the stone');
@@ -140,6 +163,8 @@ test('three phones and a controller play the start of Hyrule Castle together', a
     const phone = red.game.device.page;
     await phone.evaluate(() => { window.pictures = 0; ws.addEventListener('message', (e) => { pictures += typeof e.data !== 'string'; }); });
     await all('R:24', [purple]);                       // out of the way
+    const [x, y] = stairs.mPos;                        // open at the top only
+    await red.play(`@${x + 23},${y - 23} @${x},${y - 23}`);
     await onto(1, stairs);
     const inside = await note('red is in the cave');
     expect(inside.players.map((p) => p.mLayer_0x3b4 >= INDOORS), 'only red is in the cave').toEqual([false, true, false, false]);

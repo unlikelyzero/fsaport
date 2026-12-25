@@ -75,6 +75,7 @@ test('a phone and a controller each press their own player\'s buttons', async ({
     expect(await port(page, 0)).toMatchObject(idle);
     await pad.set('.');
   }
+  await phone.page.context().close();                  // or it keeps its seat in the next tests
 });
 
 test('the phones panel opens over the player list', async ({ page }) => {
