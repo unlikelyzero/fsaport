@@ -24,7 +24,7 @@ COMPOSE := docker compose -f tools/grafana/compose.yaml
 OPEN = @echo "game: http://127.0.0.1:$(PORT)/$(if $(ISO),?iso=local.iso)"
 
 .DEFAULT_GOAL := help
-.PHONY: help disc all game telemetry serve perf record record-cpp grafana grafana-stop test test-record need-iso check-iso need-port symbol compile assets clean
+.PHONY: help disc all game telemetry serve perf record record-cpp grafana grafana-stop test test-gamepad test-record need-iso check-iso need-port symbol compile assets clean
 
 help: ## list the targets
 	@grep -hE '^[a-z%-]+:.*## ' $(firstword $(filter %Makefile,$(MAKEFILE_LIST))) | awk -F ':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -99,6 +99,10 @@ test: all ## the tests that need no disc
 	python3 tools/phones_test.py
 	$(PLAYWRIGHT) bot.spec.mjs coop.spec.mjs otel.spec.mjs --grep-invert "recording costs|arrives in Grafana"
 
+test-gamepad: $(TEST_DEPS) ## the controllers alone, on any system: no build, no disc
+	node tools/pads_test.mjs
+	cd tests/playwright && npx playwright test -c gamepad.config.mjs
+
 need-iso: check-iso
 	@test -n "$(ISO)" || { echo "these tests play the game, so they need it"; exit 1; }
 
@@ -108,7 +112,7 @@ test-record: need-iso all grafana ## with a disc: plays the real game and checks
 perf: need-iso all ## with a disc: how long each stage's frames take, and in which functions (T="0-1 3-0" for some, PLAYERS=4 for four)
 	cd tests/playwright && FSA_DIR=$(BUILD) FSA_ISO="$(ISO)" node perf.mjs $(T)
 
-test-%: need-iso all ## with a disc: test-fast, test-legit or test-parts (T="name" for one)
+test-%: need-iso all ## with a disc: test-fast, test-legit, test-phone or test-parts (T="name" for one)
 	@mkdir -p $(BUILD)/scripts && cp tools/harness_scripts/*.json $(BUILD)/scripts/
 	$(PLAYWRIGHT) --project=$* $(if $(T),-g "$(T)")
 
