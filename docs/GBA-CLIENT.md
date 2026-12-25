@@ -94,11 +94,12 @@ GameCube draws nothing, the rebuild guesses. In order of how much they show:
 2. **Messages** (records 10-12, ack 3). The characters arrive (16-bit codes,
    byte-swapped; `cls_804AA8B8::fn_80307B58`; what they mean is in
    `cls_804AF72C::do_tag`, and `gbaText` in `platform/web/phones.js` reads them);
-   the window, the font layout in
-   moji_english_sch (code -> character cell), line breaks, paging and when it
-   acknowledges are not known. The rebuild's message box (8 x 16 cells, code
-   - 0x20) is a placeholder; no run of ours has produced a message record yet
-   (they are sent while `getMessageWindowState_8037F1E4(player) == 3`).
+   the window and the font layout in
+   moji_english_sch (code -> character cell) are not known. Ack 3 says the message
+   arrived, and bit 15 of the key word that it is on the screen: without it no press
+   turns the page or closes it. The rebuild's message box (8 x 16 cells, code
+   - 0x20) is a placeholder. `phones.spec.mjs` has a whole conversation in a cave
+   (the records are sent while `getMessageWindowState_8037F1E4(player) == 3`).
 3. **The sprite table's lifetime.** Each regular record replaces one half of a
    38-word table (record phase bit, `fn_803068D0`); the rebuild assumes the
    client keeps the table the same way (no word carries an id).
@@ -132,9 +133,8 @@ GameCube draws nothing, the rebuild guesses. In order of how much they show:
    stage's GBA palette), brighter than the GameCube's (`cu_cl_obj_base_scl`,
    `adjustChannel`): the rebuild uses the GBA's, so its colours differ from
    approach B's by design.
-9. **The key word's bit 15** (copied to `field_0xe6`), sound (`sound_data`),
-   and anything the client does with the boot tick and session packet beyond
-   echoing them.
+9. **Sound** (`sound_data`), and anything the client does with the boot tick and
+   session packet beyond echoing them.
 
 ## A suggested start for the decomp
 

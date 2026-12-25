@@ -731,9 +731,13 @@ extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_hea
     }
 }
 
-// Tests only: someone in a room says the disc's message `msg` to that player, on the GBA. 1 when it did.
-extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_say"))) int fsa_test_say(int player, int msg) {
-    return lbl_8053AD78 != NULL && openMessage_80389BF0(player, msg);
+// Tests only: puts an old man just above that player, who says the disc's message `msg` (0x12B on)
+// when talked to.
+extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_talker"))) void fsa_test_talker(int player, int msg) {
+    Player_804A6F38* p = gPlayerManager_8053AC90->mPlayers[player];
+    JGeometry::TVec3f pos;
+    pos.set(p->mPos.x, p->mPos.y - 16.0f, 0.0f);
+    getActorManager_801F856C()->spawnActor_801F9484('JIJI', p->mLayer_0x3b4, &pos, 0x1C0000 | (msg - 0x12B), -1, -1);
 }
 
 // Tests only: puts the stage's goal under the leading Link, as GOL2 does once a

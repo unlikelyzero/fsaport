@@ -69,6 +69,7 @@ struct Endpoint {
   u32 frame[kMaxRecordWords];
   int frameCount = 0;
   u8 ack = 0;
+  bool textShown = false;  // the last message is on the screen, whole
   // File transfer being assembled (kinds 6, 7, 8).
   bool fileOpen = false;
   u32 fileAddr = 0;
@@ -168,9 +169,11 @@ void commit_frame(int chan) {
     break;
   case 10:
     e.ack = 0;
+    e.textShown = false;
     break;
   case 12:
     e.ack = 3;
+    e.textShown = true;  // the client spells it out first; here it shows at once
     break;
   default: break;
   }
@@ -183,6 +186,10 @@ u32 key_word(int chan) {
   Endpoint& e = g_ep[chan];
   u16 keys = e.peer && e.peer->keys ? e.peer->keys(e.peer, chan) : 0;
   u32 word = ((u32)(keys & 0xFF) << 16) | ((u32)(keys & 0x300)) | ((u32)e.ack << 24);
+  // Until this bit comes, the game takes no press for the message (MessageWindow_804AF490,
+  // state 4), and it never closes.
+  if (e.textShown)
+    word |= 0x8000;
   word |= check_byte((word & 0xFF00) | ((word >> 16) & 0xFF));
   e.lastKeys = word;
   return word;
@@ -302,6 +309,7 @@ s32 GBAJoyBoot(s32 chan, s32, s32, u8* program, u32 length, u8* status) {
   e.booted = true;
   e.boots++;
   e.ack = 0;
+  e.textShown = false;
   memset(e.packet, 0, sizeof(e.packet));
   u8* p = (u8*)e.packet;  // GbaPacket_80300A8C, as the game fills it at boot
   p[0] = 1;
