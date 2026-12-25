@@ -41,6 +41,21 @@
   }
   #say { position: absolute; inset: 0; display: grid; place-content: center; padding: 8%; text-align: center; background: rgba(12, 13, 17, .86); }
   #say:empty { display: none; }
+  /* What a GBA showed besides the room. Sizes are of the screen's own 240 x 160. */
+  #tv, #hud { position: absolute; inset: 0; container-type: size; font-weight: 700; }
+  #tv { background: #14151a; }
+  #tv div { height: 100%; display: grid; place-content: center; justify-items: center; gap: 4cqh; color: var(--mine, var(--ink)); font-size: 6.5cqw; }
+  #tv svg { width: 16cqw; }
+  body.p0 { --mine: #58e23c; } body.p1 { --mine: #ff5d45; } body.p2 { --mine: #6cb4ff; } body.p3 { --mine: #f26bff; }
+  #hud > * { position: absolute; }
+  #life { left: 2%; top: 2%; max-width: 46%; font-size: 5.5cqw; line-height: 1; }
+  #life i { font-style: normal; color: transparent; background: linear-gradient(90deg, #ff4a35 var(--full), #1b1c22 0); -webkit-background-clip: text; background-clip: text; -webkit-text-stroke: .25cqw #fff; }
+  #gems { left: 2%; top: 17%; font-size: 5cqw; line-height: 1; color: #fff; text-shadow: 0 0 .6cqw #000, 0 0 .6cqw #000; }
+  #gems::before { content: '▲ '; color: #47d86b; }
+  #item { right: 2%; top: 3%; width: 10cqw; height: 10cqw; display: grid; place-items: center; border: .8cqw solid #fff; background: rgba(12, 13, 17, .45); font-size: 6.5cqw; line-height: 1; }
+  #talk { left: 3%; right: 3%; bottom: 3%; padding: 1.5cqw 2.5cqw; border: .8cqw solid #fff; border-radius: 2cqw; background: rgba(12, 13, 17, .9); white-space: pre-wrap; font-size: 5.2cqw; line-height: 1.25; }
+  #talk:empty { display: none; }
+  #lcd [hidden] { display: none; }
   #who { position: absolute; left: 0; top: 6px; width: var(--side); text-align: center; font-size: 11px; }
 
   .k { position: absolute; display: grid; place-items: center; background: var(--key); color: #c3c9d6; box-shadow: 0 3px 0 var(--edge); }
@@ -79,7 +94,11 @@
 </head>
 <body>
 <div id="gba">
-  <div id="lcd"><canvas id="view" width="480" height="320"></canvas><video id="video" muted playsinline hidden></video><div id="say" role="status">Connecting…</div></div>
+  <div id="lcd"><canvas id="view" width="480" height="320"></canvas><video id="video" muted playsinline hidden></video>
+    <div id="hud" hidden><div id="life" role="img"></div><div id="gems"></div><div id="item" role="img"></div><div id="talk" role="status"></div></div>
+    <div id="tv" hidden><div><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#fff" d="M0 0h32v26H0zM2 28h28v2H2z"/><path fill="#2a2ca6" d="M3 3h26v17H3z"/><path fill="#fff" d="M8 7h7v2.5h-2.3V16h-2.4V9.500H8zM16.500 7H19l1.300 5.500L21.600 7h2.500l-2.500 9h-2.600z"/><path fill="#2a2ca6" d="M4 22h4v2H4zM10 22h12v2H10zM24 22h4v2h-4z"/></svg>Look at the TV screen!</div></div>
+    <div id="say" role="status">Connecting…</div>
+  </div>
   <button id="whole" type="button">Whole screen + sound</button>
   <audio id="sound"></audio>
   <div id="pad"><i></i><i></i><b data-d="64">▲</b><b data-d="128">▼</b><b data-d="32">◀</b><b data-d="16">▶</b></div>
@@ -134,12 +153,14 @@ function connect() {
   const here = ws = new WebSocket(`${location.origin.replace('http', 'ws')}/join?${encodeURIComponent(code)}.${me}`);
   here.onmessage = async (e) => {
     if (typeof e.data === 'string') {
-      const { player, seen: n, offer, at } = JSON.parse(e.data);
+      const { player, seen: n, offer, at, status } = JSON.parse(e.data);
+      if (status !== undefined) { showStatus(status); return; }
       if (offer) { answer(here, offer).catch(trouble); return; }   // no video: pictures go on
       if (n) { seen = n; return; }                    // the next picture shows that press
       if (player === undefined) {                     // the relay: we are in
         gameAt = at;
         document.body.className = $('who').textContent = '';
+        showStatus(null);
         say.textContent = 'Waiting for the game…';
         sent = -1; send(); askWhole(); tellTroubles();
         return;
@@ -168,12 +189,34 @@ function connect() {
     if (!why) again = setTimeout(connect, 1000);
   };
 }
+//---- what a GBA showed besides the room ------------------------------------
+// The items by the game's own numbers.
+const ITEMS = [, ['👢', 'Pegasus Boots'], ['🏮', 'Lamp'], ['🪃', 'Boomerang'], ['🏹', 'Bow'], ['🧲', 'Magnetic Gloves'], ['🔥', 'Fire Rod'], ['🪶', 'Roc\'s Feather'], ['💣', 'Bombs'], ['⛏️', 'Shovel'], ['🪨', 'Slingshot']];
+function showStatus(s) {
+  $('tv').hidden = !s?.tv;
+  $('hud').hidden = !s || !!s.tv;
+  if (s) say.textContent = '';
+  if (s?.tv) $('view').getContext('2d').clearRect(0, 0, 480, 320);   // or the last room shows first next time
+  if ($('hud').hidden) { $('talk').textContent = ''; return; }
+  $('life').replaceChildren(...Array.from({ length: Math.ceil(s.max / 4) }, (_, i) => {
+    const heart = document.createElement('i');
+    heart.textContent = '♥';
+    heart.style.setProperty('--full', Math.max(0, Math.min(1, s.life / 4 - i)) * 100 + '%');
+    return heart;
+  }));
+  $('life').ariaLabel = `${s.life / 4} of ${s.max / 4} hearts`;
+  $('gems').textContent = s.gems;
+  const [icon = '', name = 'No item'] = ITEMS[s.item] || [];
+  $('item').textContent = icon; $('item').ariaLabel = name;
+  $('talk').textContent = s.text;
+}
+
 //---- the whole screen, as video with sound --------------------------------
 let pc = null, gameAt = '';      // the game computer's address, as this phone reached it
 const video = $('video'), sound = $('sound');
 function hangUp() { pc?.close(); pc = null; video.hidden = true; video.srcObject = sound.srcObject = null; }
 function askWhole() {
-  $('whole').textContent = whole ? 'My part only' : 'Whole screen + sound';
+  $('whole').textContent = whole ? 'GBA screen only' : 'Whole screen + sound';
   if (!whole) hangUp();
   if (ws?.readyState === 1) ws.send('whole ' + +whole);
 }

@@ -207,7 +207,8 @@ async function draw(page) {
     let reads = 0;
     Module.calledRun = true;
     Module._fsa_harness_reads = () => reads;
-    Module._fsa_phone_view = () => { HEAP32.set([0, 0, 0, 1000, 1000], 1024); return 4096; };
+    Module._fsa_phone_view = () => { HEAP32.set([2, 0, 0, 1000, 1000], 1024); return 4096; };   // indoors: phones get pictures
+    Module._fsa_phone_status = () => { HEAP32.set([16, 16, 0, 0, 0, 0], 1032); return 4128; };
     Module.fsaCoopOn = true;
     window.fsaCoop = { phone: () => 1, state: () => ({ devices: [0, 1, 2, 3].map((n) => ({ id: 'phone' + n, slot: 1 })) }) };
     const canvas = document.getElementById('canvas');
@@ -306,6 +307,8 @@ test('a real game arrives in Grafana', async ({ page, browser }) => {
   const phone = await (await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true })).newPage();
   await phone.goto(`http://127.0.0.1:${port + 50}/${hash}`);
   await expect(phone.locator('#say')).toHaveText('Waiting for the game…');
+  await phone.evaluate(() => { delete window.RTCPeerConnection; });
+  await phone.locator('#whole').click();               // pictures all the time, not only in a house
   await page.goto(`${base}?iso=local.iso&nosave=1&stage=0-1`);
   await page.waitForFunction(() => window.fsaOtel && Module.fsaFrame);
   await page.evaluate(() => {

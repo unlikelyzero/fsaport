@@ -1,8 +1,8 @@
 # Phones as Game Boy Advances: design plan
 
 **Status: steps 1, 2 and 4 work.** `tools/serve.py --phones` lets up to
-four phones join by QR code, each with a Game Boy Advance's buttons and a live
-picture of its own Link. Step 1 was tried on a real phone, the rest was not yet;
+four phones join by QR code, each with a Game Boy Advance's buttons and,
+in a house or cave, its own screen. Step 1 was tried on a real phone, the rest was not yet;
 `tests/playwright/phones.spec.mjs` plays it with four phone pages.
 
 - A phone is a device on the co-op list, like a gamepad (`fsa_coop.js`;
@@ -12,8 +12,14 @@ picture of its own Link. Step 1 was tried on a real phone, the rest was not yet;
   Start on the phone takes a free Link again. The relay only numbers the phones.
 - With two or more players everyone is a linked GBA to the game, on
   `platform/gba_link.cpp`. A player alone is a controller, as before.
-- In a house or cave the phone shows its player's own GBA screen (the Mac draws
-  it, `gba_gcview.cpp`; sent as JPEG, option B below), and the TV shows no corner view.
+- The phone shows what the original GBA did. While its Link is on the TV, and in the
+  menus: "Look at the TV screen!" in the Link's colour, drawn by the phone, so no
+  pictures are sent. In a house, cave or the Dark World: the player's own screen (the
+  Mac draws it, `gba_gcview.cpp`; sent as JPEG, option B below), and the TV shows no
+  corner view. Over it the phone draws the hearts, Force Gems, item and what is being
+  said, which the game sends to the GBA only (`fsa_phone_status`). The item is an emoji
+  and the letters are the phone's own; the text's colours are left out. The original's screens:
+  [Zelda Wiki](https://zeldawiki.wiki/wiki/Game_Boy_Advance_Screen).
 - A phone that leaves lets go of its buttons. After 10 seconds its Link follows
   another player; the phone gets the next free Link when it comes back.
 - `?players=4` (or `?coop=4`) starts with four Links before the phones are in.
@@ -130,8 +136,8 @@ network. It relays; it never parses game data.
   the Home Screen gets close). HTTPS lifts the first
   (next section); without it the page plays a hidden, silent video from the first
   touch, which should keep the screen on (not yet tried on a real phone).
-- When the player's Link is on the TV, the phone shows what the original did
-  (to check against the client's modes), so eyes go to the right screen.
+- When the player's Link is on the TV, the phone says to look there, as the original
+  did, so eyes go to the right screen.
 
 ### 6. Speed
 

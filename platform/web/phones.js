@@ -2,9 +2,10 @@
 //
 // tools/serve.py --phones relays between here and the phones (phone.html).
 // A phone sends its ten keys as a GBA reports them. It is one more device on the
-// co-op list (fsa_coop.js), which says whose Link it moves. Each phone is sent its
-// player's part of the picture (fsa_phone_view), or the player's own screen in a
-// house or cave, a new one when it has shown the last. A phone that is not in the
+// co-op list (fsa_coop.js), which says whose Link it moves. As on the original, a phone
+// says to look at the TV while its Link is there. In a house or cave it is sent the
+// player's own screen, a new picture when it has shown the last, with the hearts, Force
+// Gems, item and what is being said (fsa_phone_status). A phone that is not in the
 // room asks for the whole screen instead: as video with sound (WebRTC), and as
 // pictures without sound for as long as that has no connection.
 (function () {
@@ -20,7 +21,7 @@
   const canvas = document.getElementById('canvas');
   // n: the relay's number for the phone. here: connected now. plugged: still on the
   // co-op list. player: whose Link it moves, -1 before the game runs.
-  const seats = [0, 1, 2, 3].map((n) => ({ n, here: false, plugged: false, player: -1, told: -1, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false, hidden: false, hurry: -1, whole: false, pc: null }));
+  const seats = [0, 1, 2, 3].map((n) => ({ n, here: false, plugged: false, player: -1, told: -1, keys: 0, since: {}, timer: 0, away: 0, ready: false, busy: false, hidden: false, hurry: -1, whole: false, pc: null, shown: '' }));
   let ws = null, url = '', far = '', warn = '', panel = null, last = 0;
 
   // A GBA has no stick: the pad walks. L with a direction makes a formation, L alone
@@ -73,7 +74,7 @@
       clearTimeout(seat.away);
       hangUp(seat);
       if (seat.lost) { window.fsaOtel?.phoneBack(seat.n, performance.now() - seat.lost); seat.lost = 0; } else if (!seat.here) window.fsaOtel?.phoneJoined(seat.n);
-      Object.assign(seat, { here: true, whole: false, plugged: true, told: -1, keys: 0, since: {}, ready: true, hidden: false, hurry: -1, sent: 0, press: null });
+      Object.assign(seat, { here: true, whole: false, plugged: true, told: -1, shown: '', keys: 0, since: {}, ready: true, hidden: false, hurry: -1, sent: 0, press: null });
       apply(seat); draw();
     } else if (m[2].startsWith('leave')) {
       hangUp(seat);
@@ -143,11 +144,48 @@
     ws.send(new Blob([new Uint8Array([n]), blob]));
   };
 
-  async function sendView(seat) {
-    if (!seat.ready || seat.busy) return;
+  // The text a GBA is sent, 16 bits a character: its place in the disc's font, or a command.
+  // Every two FExx place a choice, the cursor's spot; FBxx (colour) and FDxx take no room.
+  const FONT = { 0: '+', 1: '(', 2: ')', 3: ':', 4: '%', 82: ',', 86: '-', 87: '↑', 88: '↓', 89: '→', 90: '←', 94: '?', 95: '!', 238: '.', 239: "'", 245: '"' };
+  function gbaText(codes, cursor) {
+    let text = '', choices = 0;
+    for (const c of codes) {
+      if (c === 0xfffe) break;
+      if (c === 0xfff0) text += '\n';
+      else if (c >> 8 === 0xfe) { if (choices++ % 2) text += (choices / 2 === cursor ? '▶' : '\u2003'); }
+      else if (c < 0x4000) {
+        const i = (c >> 10) * 16 + (c >> 5 & 15);
+        text += FONT[i] ?? (i >= 176 && i < 186 ? String(i - 176) : i >= 186 && i < 212 ? String.fromCharCode(i - 121) : i >= 212 && i < 238 ? String.fromCharCode(i - 115) : ' ');
+      }
+    }
+    return text.trimEnd();
+  }
+
+  // Where the player's own screen is: [picture, x, y, w, h] in thousandths, or null while
+  // the Link is on the TV. A player alone has it in a window on the TV.
+  function ownScreen(seat) {
     const room = window.fsaCoopViews?.room(seat.player);
-    const p = Module._fsa_phone_view(Math.max(seat.player, 0)) >> 2, [, x, y, w, h] = room || seat.whole ? [0, 0, 0, 1000, 1000] : HEAP32.subarray(p, p + 5);
-    const from = room || canvas, W = from.width / 1000, H = from.height / 1000;
+    if (room) return [room, 0, 0, 1000, 1000];
+    const p = Module._fsa_phone_view(Math.max(seat.player, 0)) >> 2;
+    return HEAP32[p] === 2 ? [canvas, ...HEAP32.subarray(p + 1, p + 5)] : null;
+  }
+
+  // What the phone draws itself, told when it changes.
+  function sendStatus(seat, own) {
+    let status = seat.whole ? null : { tv: 1 };
+    if (own) {
+      const p = Module._fsa_phone_status(Math.max(seat.player, 0)) >> 2, [life, max, gems, item, cursor, n] = HEAP32.subarray(p, p + 6);
+      status = { life, max, gems, item, text: gbaText(HEAP32.subarray(p + 6, p + 6 + n), cursor) };
+    }
+    const text = JSON.stringify({ status });
+    if (text !== seat.shown && ws?.readyState === 1) ws.send(`${seat.n} ${seat.shown = text}`);
+  }
+
+  async function sendView(seat, own) {
+    if (!own && !seat.whole) { seat.press = null; seat.hurry = -1; return; }
+    if (!seat.ready || seat.busy) return;
+    const [from, x, y, w, h] = own || [canvas, 0, 0, 1000, 1000], room = from !== canvas;
+    const W = from.width / 1000, H = from.height / 1000;
     seat.ready = false; seat.hurry = -1;
     // The first picture since the game read the pad again can show the press.
     const press = seat.press && !seat.press.taken && Module._fsa_harness_reads() !== seat.press.reads ? seat.press : null;
@@ -325,8 +363,10 @@
       for (const s of seats) {
         // What a press did is shown at once, not at the next turn.
         if (!s.here || !(due || (s.hurry >= 0 && reads !== s.hurry && !live(s)))) continue;
+        const own = ownScreen(s);
+        sendStatus(s, own);
         if (s.pc) paintVideo(s); else if (s.whole) call(s);
-        if (!live(s)) sendView(s);
+        if (!live(s)) sendView(s, own);
       }
     });
     setInterval(() => { if (ws.readyState === 1) ws.send('p'); }, 2000);

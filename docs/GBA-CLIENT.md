@@ -85,12 +85,16 @@ GameCube draws nothing, the rebuild guesses. In order of how much they show:
 
 1. **The overworld screen.** While the player is on the overworld (record
    kind 5 with `mValid` 0; marks hidden, no sprite words) the GameCube draws
-   no panel. What the client shows then (a status screen? the map? "look at
-   the TV"?) is not known; the rebuild shows the backdrop. Word 1 of the
+   no panel. The client shows a TV and "LOOK AT THE TV SCREEN !" in the
+   player's colour ([pictures](https://zeldawiki.wiki/wiki/Game_Boy_Advance_Screen));
+   the phones draw that themselves (PHONE_GBA.md), the rebuild shows the backdrop. Word 1 of the
    record cycles through life, rupees / force gems and timers by phase
-   (`fillRecordHeader_803085A4`): presumably a HUD the client draws.
+   (`fillRecordHeader_803085A4`): the hearts, Force Gems and item box the
+   client draws over a room (the same pictures).
 2. **Messages** (records 10-12, ack 3). The characters arrive (16-bit codes,
-   byte-swapped; `cls_804AA8B8::fn_80307B58`); the window, the font layout in
+   byte-swapped; `cls_804AA8B8::fn_80307B58`; what they mean is in
+   `cls_804AF72C::do_tag`, and `gbaText` in `platform/web/phones.js` reads them);
+   the window, the font layout in
    moji_english_sch (code -> character cell), line breaks, paging and when it
    acknowledges are not known. The rebuild's message box (8 x 16 cells, code
    - 0x20) is a placeholder; no run of ours has produced a message record yet
