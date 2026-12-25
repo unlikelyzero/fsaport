@@ -14,6 +14,13 @@ async function join(browser) {
   await page.goto(url);
   return page;
 }
+// How many pictures come in a second.
+const pictures = (page) => page.evaluate(() => {
+  let n = 0;
+  const count = (e) => { n += typeof e.data !== 'string'; };
+  ws.addEventListener('message', count);
+  return new Promise((r) => setTimeout(() => { ws.removeEventListener('message', count); r(n); }, 1000));
+});
 const ready = (page) => expect(page.locator('#say')).toHaveText('Waiting for the game…');   // in, before the game runs
 const seated = (page, n) => expect(page.locator('body')).toHaveClass('p' + n);
 // Put a finger on the pad at (dx, dy) from its middle, or lift it.
@@ -52,7 +59,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 });
 test.afterEach(async ({ browser }) => { for (const c of browser.contexts()) if (c !== host.context()) await c.close(); });
 
-test('four phones each move their own Link and see their own part of the picture', async ({ browser }) => {
+test('four phones each move their own Link and say to look at the TV', async ({ browser }) => {
   const phones = [];
   for (let i = 0; i < 4; i++) { phones.push(await join(browser)); await ready(phones[i]); }
   await expect((await join(browser)).locator('#say')).toContainText('Four phones');
@@ -69,13 +76,15 @@ test('four phones each move their own Link and see their own part of the picture
     .toBeGreaterThan(before[0][1] - before[1][1] + 60);
   await lift(phones[0]); await lift(phones[1]);
 
-  for (const p of phones) {                            // a picture came, and it is not blank
+  const colours = [];
+  for (const p of phones) {
     await expect(p.locator('#say')).toBeEmpty();
-    await expect.poll(() => p.evaluate(() => {
-      const d = document.getElementById('view').getContext('2d').getImageData(0, 0, 480, 320).data;
-      return new Set(Array.from({ length: 200 }, (_, i) => d[i * 3072 + 1])).size;
-    })).toBeGreaterThan(8);
+    await expect(p.locator('#tv')).toHaveText('Look at the TV screen!');
+    await expect(p.locator('#tv')).toBeVisible();
+    colours.push(await p.locator('#tv div').evaluate((el) => getComputedStyle(el).color));
   }
+  expect(new Set(colours).size).toBe(4);
+  expect(await pictures(phones[0])).toBe(0);
   for (const [i, p] of phones.entries()) await p.screenshot({ path: `test-results/phone-${i}.png` });
   await host.screenshot({ path: 'test-results/phones-game.png' });
   expect(errors).toEqual([]);
@@ -214,8 +223,29 @@ test('a player in a cave sees it on their phone, and the game\'s screen stays cl
   expect(new Set(b).size).toBeGreaterThan(8);
   expect(a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length).toBeLessThan(12);
   await expect(host.locator('.coopview').filter({ visible: true })).toHaveCount(0);
+  // The rest of a GBA's screen, on this phone only.
+  await expect(phones[0].locator('#tv')).toBeHidden();
+  await expect(phones[1].locator('#tv')).toBeVisible();
+  const { mLife_0xbfc: life, mMaxLife_0xbf8: most = 16 } = (await look()).players[0];
+  await expect(phones[0].locator('#life')).toHaveAttribute('aria-label', `${life / 4} of ${most / 4} hearts`);
+  await expect(phones[0].locator('#gems')).toHaveText(/^\d+$/);
+  await expect(phones[0].locator('#item')).toBeVisible();
+  await expect(phones[0].locator('#talk')).toBeHidden();
+  expect(await host.evaluate(() => Module._fsa_test_say(0, 0x151))).toBe(1);
+  await expect(phones[0].locator('#talk')).toHaveText("There's an item!\nLift it with the R Button!", { useInnerText: true });
+  await expect(phones[1].locator('#talk')).toBeHidden();
   await phones[0].screenshot({ path: test.info().outputPath('cave-phone.png') });
   await host.screenshot({ path: test.info().outputPath('cave-game.png') });
+  // A question, the cursor on its second answer; an item.
+  await host.evaluate(() => {
+    const at = 4096, codes = [0xffff, 0xffc1, 0x3100, 0x3080, 0x15c0, 0xfff0, 0xfe02, 0xfe20, 0x1420, 0x3440, 0x1420, 0xfe48, 0xfe60, 0x1420, 0x30e0, 0xfffe];
+    HEAP32.set([6, 16, 1234, 4, 2, codes.length, ...codes], at >> 2);
+    Module._fsa_phone_status = () => at;
+  });
+  await expect(phones[0].locator('#talk')).toHaveText('OK? Y ▶ N');
+  await expect(phones[0].locator('#item')).toHaveAttribute('aria-label', 'Bow');
+  await expect(phones[0].locator('#life')).toHaveAttribute('aria-label', '1.5 of 4 hearts');
+  await expect(phones[0].locator('#gems')).toHaveText('1234');
   expect(errors).toEqual([]);
 });
 
@@ -257,17 +287,12 @@ test('a phone far away gets the whole screen as video with sound, and pictures w
   await host.locator('#canvas').click();               // lets the game make sound
   const phone = await join(browser);
   await seated(phone, 0);
-  const pictures = () => phone.evaluate(() => {        // how many come in a second
-    let n = 0;
-    const count = (e) => { n += typeof e.data !== 'string'; };
-    ws.addEventListener('message', count);
-    return new Promise((r) => setTimeout(() => { ws.removeEventListener('message', count); r(n); }, 1000));
-  });
-  const video = phone.locator('#video');
-  expect(await pictures()).toBeGreaterThan(5);
+  const video = phone.locator('#video'), tv = phone.locator('#tv');
+  await expect(tv).toBeVisible();
   await phone.locator('#whole').tap();
   await expect(video).toBeVisible({ timeout: 15_000 });
-  await expect.poll(pictures).toBe(0);
+  await expect(tv).toBeHidden();
+  await expect.poll(() => pictures(phone)).toBe(0);
   await host.waitForTimeout(6000);                     // the stage's opening
 
   // The same picture as the game's screen, and still coming.
@@ -309,13 +334,14 @@ test('a phone far away gets the whole screen as video with sound, and pictures w
   await lift(phone);
 
   await phone.evaluate(() => { pc.close(); video.hidden = true; });   // the connection breaks
-  await expect.poll(pictures, { timeout: 30_000 }).toBeGreaterThan(5);
+  await expect.poll(() => pictures(phone), { timeout: 30_000 }).toBeGreaterThan(5);
   await expect(video).toBeVisible({ timeout: 60_000 });               // and comes back by itself
   await phone.reload();                                // it remembers what it wanted
   await expect(video).toBeVisible({ timeout: 15_000 });
   await phone.locator('#whole').tap();
   await expect(video).toBeHidden();
-  await expect.poll(pictures).toBeGreaterThan(5);
+  await expect(tv).toBeVisible();
+  await expect.poll(() => pictures(phone)).toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -325,7 +351,7 @@ test('a phone that cannot get video sees the whole screen in pictures', async ({
   await phone.evaluate(() => { delete window.RTCPeerConnection; });
   await seated(phone, 0);
   await phone.locator('#whole').tap();
-  // 4:3 in a 3:2 screen: black at the sides, which its own part never has.
+  // 4:3 in a 3:2 screen: black at the sides.
   await expect.poll(() => phone.evaluate(() => {
     const d = document.getElementById('view').getContext('2d').getImageData(0, 0, 480, 320).data;
     const lit = (x) => Array.from({ length: 320 }, (_, y) => d[(y * 480 + x) * 4 + 1]).filter((v) => v > 20).length;
@@ -337,8 +363,10 @@ test('a phone that cannot get video sees the whole screen in pictures', async ({
 // A badly timed copy of the game's canvas is black. That shows at normal speed, hardly in fast mode.
 test('the picture does not flicker', async ({ browser }) => {
   const phone = await join(browser);
+  await phone.evaluate(() => { delete window.RTCPeerConnection; });
   await startStage('0-1', 0);
   await seated(phone, 0);
+  await phone.locator('#whole').tap();
   await host.waitForTimeout(3000);
   expect(await phone.evaluate(async () => {
     const g = document.getElementById('view').getContext('2d');

@@ -17,6 +17,7 @@
 #include "game/act/act_four_sword_demo.h"
 #include "game/file_select_803BC6F0.h"
 #include "game/cls_804AF878.h"
+#include "game/tu_803944C8.h"
 #include "game/adv_entry_screen_803E1668.h"
 
 #include <stdio.h>
@@ -730,6 +731,11 @@ extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_hea
     }
 }
 
+// Tests only: someone in a room says the disc's message `msg` to that player, on the GBA. 1 when it did.
+extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_say"))) int fsa_test_say(int player, int msg) {
+    return lbl_8053AD78 != NULL && openMessage_80389BF0(player, msg);
+}
+
 // Tests only: puts the stage's goal under the leading Link, as GOL2 does once a
 // stage is won, so the game's own finish, results and next stage follow from
 // anywhere. The last stage has no goal: there it does what the final battle does
@@ -761,8 +767,8 @@ extern "C" __attribute__((used, visibility("default"), export_name("fsa_test_goa
 
 // What a phone (platform/web/phones.js) shows for its player: a rectangle of
 // the picture in thousandths of its width and height, packed into out[1..4]
-// (x, y, w, h). out[0]: 0 the whole picture (menus, or not in this game), 1 a
-// Game Boy Advance screen's worth around the player's Link, 2 the player's own
+// (x, y, w, h). out[0]: 0 the whole picture (menus, or not in this game), 1 the
+// Link is on the TV (the rectangle is around it), 2 the player's own
 // window, for a Link who is indoors.
 extern "C" __attribute__((used, visibility("default"), export_name("fsa_phone_view"))) const int* fsa_phone_view(int player) {
     static int out[5];
@@ -796,6 +802,32 @@ extern "C" __attribute__((used, visibility("default"), export_name("fsa_phone_vi
     out[2] = y < 0 ? 0 : y > 1000 - vh ? 1000 - vh : y;
     out[3] = vw;
     out[4] = vh;
+    return out;
+}
+
+// What the game tells that player's Game Boy Advance besides the room (cls_804AA8B8::
+// fillRecordHeader_803085A4 and fn_80307B58): out[0] life in quarter hearts, [1] the most
+// it can be, [2] Force Gems, [3] the item held (Player_804A6F38::fn_8025785C has the
+// numbers), [4] the choice the cursor is on (0 none), [5] how many of the text's 16-bit
+// codes follow from [6] (cls_804AF72C::do_tag writes them). The TV never shows this text.
+extern "C" __attribute__((used, visibility("default"), export_name("fsa_phone_status"))) const int* fsa_phone_status(int player) {
+    static int out[6 + 0x80];
+    memset(out, 0, sizeof(out));
+    if (player < 0 || player > 3 || gGameRoot_8053AAF8 == NULL || gGameRoot_8053AAF8->field_0x4c != 7) return out;
+    out[0] = lbl_80529DEC.field_0xd8[player];
+    out[1] = lbl_80529DEC.field_0xc8[player];
+    out[2] = lbl_80529DEC.field_0xe8[player];
+    out[3] = lbl_80529DEC.field_0xf8[player];
+    if (lbl_8053AD78 == NULL) return out;
+    int state = getMessageWindowState_8037F1E4(player);
+    if (state < 3 || state > 5) return out;  // 6 to 8: on the TV
+    out[4] = fn_8037EE8C(player);
+    int mapped = fn_8022F340(player);  // as message_manager_8037DF68.cpp's windowIndex
+    const MessageWindow_804AF490* window = lbl_8053AD78->mWindows[mapped >= 0 && mapped < 4 ? mapped : player];
+    const cls_804AF5A0* box = window->field_0x4c;
+    int n = box->field_0x14->field_0x2d0 / 2;
+    out[5] = n < 0 ? 0 : n > 0x80 ? 0x80 : n;
+    for (int i = 0; i < out[5]; i++) out[6 + i] = (u8)box->field_0x1ab[i * 2] << 8 | (u8)box->field_0x1ab[i * 2 + 1];
     return out;
 }
 #endif

@@ -143,7 +143,7 @@ Durations are in seconds, as OTel asks. Everything about a frame carries `fsa.st
 | Does the disc hold it up? | histogram, counter | `fsa.disc.read.duration`, `fsa.disc.read.size` |
 | Does the sound break up? | counter | `fsa.audio.underruns`: times the game was late with sound |
 | Is wasm memory growing? | gauge | `fsa.wasm.memory.size`: starts at 256 MiB, limit 2 GiB, never shrinks |
-| Do the phones keep up? | histograms, by `fsa.player` | `fsa.phone.picture.delay` (sent to shown; its count gives pictures a second), `fsa.phone.press.delay` |
+| Do the phones keep up? | histograms, by `fsa.player` | `fsa.phone.picture.delay` (sent to shown; its count gives pictures a second; none while the phone says to look at the TV), `fsa.phone.press.delay` |
 | Does the video reach a phone that shows the whole screen? | counters, gauge, by `fsa.phone` | `fsa.phone.video.frames`, `.lost` (packets), `.rtt` (the network, there and back); log `phone.video`: begins, ends |
 | Which frames and reads were bad? | spans | `frame.slow`, over 50 ms; `disc.read`, over 100 ms |
 | Which functions ran in a slow frame? | profile (Pyroscope), and the span | on `frame.slow`: `fsa.functions` (the five commonest, with their callers), `fsa.stack` (the commonest whole stack), `fsa.samples` |
@@ -374,7 +374,8 @@ phone.press          |==============================|   the phone's own clock: f
 
 A phone numbers its presses (`i KEYS N`). The page follows one press at a time: it
 waits until the game has read the pad again, sends `{"seen":N}` ahead of the next
-picture, and the phone answers `k MS`, the time since press N.
+picture, and the phone answers `k MS`, the time since press N. A press while
+the Link is on the TV brings no picture, so it is not followed.
 
 **Why no `traceparent` and no spans from the phone:** its clock and the Mac's can
 differ by more than the whole delay. The total is therefore timed on the phone

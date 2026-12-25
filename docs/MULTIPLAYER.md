@@ -921,9 +921,9 @@ them), not measured over a network.
 4. **Single-player with a GBA** (`?gba=1`): the game then sends the GBA views
    for single-player too. Worth exposing (a phone as a second screen in
    single-player), or keep single-player on the pad only?
-5. **What the GBA shows on the overworld** (record `mValid` 0): not known
-   (the GameCube draws no panel then); the native rebuild shows the backdrop
-   until the client's decompilation says (GBA-CLIENT.md, item 1).
+5. **What the GBA shows on the overworld** (record `mValid` 0): settled, "Look at
+   the TV screen!" (GBA-CLIENT.md, item 1). The phones do; the native rebuild
+   still shows the backdrop.
 6. The four-pad harness extension (`"pad"`) and the entry-screen globals are
    generic: forward them to main?
 7. **Local co-op** ("Local co-op"): (a) on by default (any second device's
