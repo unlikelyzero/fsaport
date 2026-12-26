@@ -496,6 +496,17 @@ void process(const u8* data, u32 size, bool bigEndian) {
 // Helper to extract bit fields from a 32-bit register
 inline static u32 bp_get(u32 reg, u32 size, u32 shift) { return reg >> shift & (1u << size) - 1; }
 
+// The loadedTluts slot of a palette that a display list loads by registers (J3DGDLoadTlut), without
+// GXLoadTlut: J3D puts texture map i's at texture memory 0xF0000 + i * 0x2000. GXLoadTlut writes its
+// slot number (below MaxTluts) as the address, and its metadata command does the rest.
+static std::optional<u32> display_list_tlut(u32 value) {
+  const u32 tmem = bp_get(value, 10, 0);
+  if (tmem < 0x380 || (tmem & 0xF) != 0) {
+    return std::nullopt;
+  }
+  return MaxTluts + ((tmem - 0x380) >> 4);
+}
+
 // BP register handler - decodes BP (RAS/pixel engine) register writes and updates g_gxState
 static void handle_bp(u32 value, bool bigEndian) {
   ZoneScoped;
@@ -511,7 +522,10 @@ static void handle_bp(u32 value, bool bigEndian) {
     g_gxState.bpRegCache[0xFE] = 0x00FFFFFF;
     const u32 merged = (g_gxState.bpRegCache[regId] & ~ssMask) | (value & ssMask);
     value = (regId << 24) | (merged & 0x00FFFFFF);
-    if (g_gxState.bpRegCache[regId] == value) return;
+    // Palette registers count even when repeated: 0x65 loads from wherever 0x64 points now, and
+    // GXLoadTexObj changes a texture's palette (0x98-0x9B, 0xB8-0xBB) without always writing it.
+    const bool isTlut = regId == 0x65 || (regId & 0xDC) == 0x98;
+    if (g_gxState.bpRegCache[regId] == value && !isTlut) return;
     g_gxState.bpRegCache[regId] = value;
   }
 
@@ -802,6 +816,14 @@ static void handle_bp(u32 value, bool bigEndian) {
       auto& slot = g_gxState.loadedTluts[idx];
       slot.loadTlut0 = g_gxState.bpRegCache[0x64];
       slot.numEntries = static_cast<u16>(bp_get(value, 10, 10) + 1);
+    } else if (const auto dlSlot = display_list_tlut(value)) {
+      auto& slot = g_gxState.loadedTluts[*dlSlot];
+      // Physical address >> 5, as for Image3 below; the size counts 16 colors.
+      slot.data = reinterpret_cast<const void*>(
+          OSBaseAddress + (static_cast<uintptr_t>(g_gxState.bpRegCache[0x64] & 0xFFFFFF) << 5));
+      slot.numEntries = static_cast<u16>(bp_get(value, 10, 10) * 16);
+      ++slot.tlutDataVersion;
+      g_gxState.stateDirty = true;
     }
     break;
   }
@@ -1124,7 +1146,12 @@ static void handle_bp(u32 value, bool bigEndian) {
         break;
       }
       case TexBpRegMapping::Kind::Tlut:
-        // TLUT region's TMEM offset
+        // The palette's texture memory address and its format
+        if (const auto dlSlot = display_list_tlut(value)) {
+          slot.tlut = static_cast<GXTlut>(*dlSlot);
+          slot.texObjId = 0;  // as for Image3: no cache entry, the palette may differ
+          g_gxState.loadedTluts[*dlSlot].format = static_cast<GXTlutFmt>(bp_get(value, 2, 10));
+        }
         break;
       case TexBpRegMapping::Kind::Image1:
       case TexBpRegMapping::Kind::Image2:

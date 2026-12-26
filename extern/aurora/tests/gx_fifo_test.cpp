@@ -6,6 +6,8 @@
 
 #include "gx_test_common.hpp"
 
+#include <dolphin/os.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -1363,6 +1365,26 @@ TEST_F(GXFifoTest, LoadTexObjCiAndTlut_PopulatesTextureAndTlutSlots) {
   EXPECT_EQ(tlutSlot.numEntries, 16u);
   EXPECT_NE(tlutSlot.tlutObjId, 0u);
   EXPECT_EQ(tlutSlot.tlutDataVersion, 1u);
+}
+
+// J3D materials load their palettes with registers alone; two that share a slot differ only in 0x64.
+TEST_F(GXFifoTest, DisplayListTlut_SetsPaletteDataAndFormat) {
+  const auto bp = [](std::vector<u8>& out, u32 value) {
+    out.insert(out.end(), {0x61, u8(value >> 24), u8(value >> 16), u8(value >> 8), u8(value)});
+  };
+  for (const u32 address : {0x1000u, 0x2000u}) {
+    std::vector<u8> bytes;
+    bp(bytes, 0x64u << 24 | address >> 5);
+    bp(bytes, 0x65u << 24 | GX_TLUT_16 << 10 | 0x3A0);
+    bp(bytes, 0x9Au << 24 | GX_TL_RGB565 << 10 | 0x3A0);
+    decode_fifo(bytes);
+
+    const auto& tlut = gxState().loadedTluts.at(gxState().loadedTextures[GX_TEXMAP2].tlut);
+    EXPECT_EQ(tlut.data, reinterpret_cast<const void*>(OSBaseAddress + address));
+    EXPECT_EQ(tlut.format, GX_TL_RGB565);
+    EXPECT_EQ(tlut.numEntries, 16u);
+  }
+  EXPECT_EQ(gxState().loadedTluts[GX_TLUT2].data, nullptr);  // GXLoadTlut's slots are left alone
 }
 
 TEST_F(GXFifoTest, DestroyTexObj_EmitsAuroraDestroyCommandAndClearsIdentity) {
