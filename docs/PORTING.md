@@ -321,6 +321,12 @@ Worth checking for in any code that misbehaves:
   texture object before every draw, so each flying floor tile (stage 8-1)
   converted and uploaded the 128 x 512 tile sheet again (35 ms a frame, then
   a hang).
+- Palettes that a display list loads by registers alone (0x64, 0x65 and the
+  texture's 0x98-0xBB, as `J3DGDLoadTlut` writes them) were ignored, so a J3D
+  model with a palette texture got whatever palette was loaded last. The floor
+  far below the pits of the Eastern Temple (1-3) came out in purple and orange
+  speckles. They now have slots of their own after `GXLoadTlut`'s
+  (`display_list_tlut`, `lib/gx/command_processor.cpp`).
 - Host-allocation scopes: every GX/GD/PAD/VI/SI/CARD entry point the game
   calls, plus Aurora's logging, command push, texture creation and command
   processor, holds `AURORA_HOST_ALLOC` (`lib/host_alloc.hpp`, from deluxe
